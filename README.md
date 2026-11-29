@@ -5,7 +5,7 @@ de l'application SmartMed.
 
 ## Prérequis
 
-- Python (version à préciser)
+- Python (Python 3.11.5)
 - PostgreSQL installé et démarré
 
 ## Installation
@@ -26,6 +26,7 @@ Copiez `.env.example` en `.env`, puis remplissez les valeurs
 ## Lancer l'API
 
 ```bash
+cd backend
 uvicorn app.main:app --reload
 ```
 
@@ -53,6 +54,54 @@ Tout changement d'endpoint ou de champ est annoncé au Frontend
 ```bash
 pytest
 ```
+
+
+## Sprint 2 : recherche et gestion des médecins
+
+Un médecin gère son profil et ses horaires. Un patient cherche un médecin et consulte sa fiche.
+
+### Routes `/doctors`
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| GET | `/doctors/specialties` | connecté | Liste des spécialités |
+| GET | `/doctors` | connecté | Recherche : `specialty`, `city`, `name`, `skip`, `limit` |
+| POST | `/doctors/me` | médecin | Crée son profil (409 s'il existe déjà) |
+| GET | `/doctors/me` | médecin | Lit son profil (404 s'il n'existe pas) |
+| PUT | `/doctors/me` | médecin | Modifie son profil (seuls les champs envoyés changent) |
+| GET | `/doctors/me/schedule` | médecin | Lit ses horaires |
+| PUT | `/doctors/me/schedule` | médecin | Remplace toute la semaine |
+| GET | `/doctors/{id}` | connecté | Fiche d'un médecin (404 s'il n'existe pas) |
+| GET | `/doctors/{id}/schedule` | connecté | Horaires d'un médecin |
+
+Codes d'erreur : 401 sans token, 403 si le rôle ne convient pas, 404 introuvable, 409 profil déjà existant, 422 données invalides (jour de 0 à 6, début avant fin, pas de chevauchement).
+
+### Données de démonstration
+
+Depuis `backend/`, avec le venv actif :
+
+```bash
+SEED_DOCTOR_PASSWORD=123456 python -m app.db.seed_doctors
+```
+
+Crée 50 médecins (emails `doctorN@smartmed-demo.com`), chacun avec des horaires du lundi au vendredi de 9 h à 17 h. Le script peut être relancé sans créer de doublons.
+
+Les tests du Sprint 2 sont dans `backend/tests/test_doctors_api.py` (38 tests ; 132 tests au total sur le projet).
+
+### Aucune migration
+
+Ce sprint n'a pas modifié la structure de la base : les tables `doctors` et `doctor_schedules` existaient déjà.
+
+### IA
+
+`predict_wait_time` (dossier `AI/waiting_time`) calcule le temps d'attente à partir de 5 variables. Le modèle d'apprentissage est prévu au Sprint 4.
+
+
+
+
+
+
+
 
 ## Règles Git
 
