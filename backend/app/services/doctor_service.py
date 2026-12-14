@@ -7,6 +7,9 @@ from app.models.user import User
 from app.schemas.doctor import DoctorCreate, DoctorListOut, DoctorOut, DoctorUpdate, LocationIn
 from app.schemas.schedule import ScheduleIn, ScheduleOut
 
+from math import cos, radians
+from app.services.geo import haversine_km
+
 def _to_out(doctor: Doctor, name: str) -> DoctorOut:
     """Transforme une fiche médecin + son nom en réponse API."""
     return DoctorOut(
@@ -151,3 +154,43 @@ def update_my_location(db: Session, user: User, data: LocationIn) -> DoctorOut:
     db.commit()
     db.refresh(doctor)
     return _to_out(doctor, user.name)
+
+KM_PER_DEGREE = 111.0  # 1 degré de latitude ≈ 111 km
+
+
+def nearby_doctors(
+    db: Session,
+    lat: float,
+    lon: float,
+    radius_km: float = 10,
+    specialty: str | None = None,
+    skip: int = 0,
+    limit: int = 20,
+) -> DoctorListOut:
+    """Médecins dans le rayon, triés du plus proche au plus loin."""
+    # 1. Le carré autour du patient (en degrés)
+    dlat = radius_km / KM_PER_DEGREE
+    dlon = radius_km / (KM_PER_DEGREE * max(cos(radians(lat)), 0.01))
+
+    query = (
+        select(Doctor, User.name)
+        .join(User, Doctor.user_id == User.id)
+        .where(Doctor.latitude.is_not(None), Doctor.longitude.is_not(None))
+        .where(Doctor.latitude.between(lat - dlat, lat + dlat))
+        .where(Doctor.longitude.between(lon - dlon, lon + dlon))
+    )
+    if specialty:
+        query = query.where(func.lower(Doctor.specialty) == specialty.lower())
+
+    # 2. Distance exacte pour les médecins du carré seulement
+    results = []
+    for doctor, name in db.execute(query).all():
+        distance = haversine_km(lat, lon, doctor.latitude, doctor.longitude)
+        if distance <= radius_km:  # le carré a des coins plus loin que le rayon
+            out = _to_out(doctor, name)
+            out.distance_km = round(distance, 1)
+            results.append(out)
+
+    # 3. Tri et pagination
+    results.sort(key=lambda d: d.distance_km)
+    return DoctorListOut(items=results[skip : skip + limit], total=len(results))

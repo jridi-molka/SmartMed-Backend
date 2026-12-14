@@ -88,7 +88,18 @@ def update_my_location(data: LocationIn, db: Session = Depends(get_db),
                        user: User = Depends(require_role("doctor"))):
     return doctor_service.update_my_location(db, user, data)
 
-
+@router.get("/nearby", response_model=DoctorListOut)
+def get_nearby_doctors(
+    lat: float = Query(ge=-90, le=90),
+    lon: float = Query(ge=-180, le=180),
+    radius_km: float = Query(10, gt=0, le=50),
+    specialty: str | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return doctor_service.nearby_doctors(db, lat, lon, radius_km, specialty, skip, limit)
 
 @router.get("/{doctor_id}", response_model=DoctorOut)
 def read_doctor(
@@ -107,4 +118,5 @@ def read_doctor_schedule(
     user: User = Depends(get_current_user),
 ):
     return doctor_service.get_doctor_schedule(db, doctor_id)
+
 
