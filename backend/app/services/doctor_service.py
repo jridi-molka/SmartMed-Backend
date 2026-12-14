@@ -4,9 +4,8 @@ from sqlalchemy.orm import Session
 
 from app.models.doctor import Doctor, DoctorSchedule
 from app.models.user import User
-from app.schemas.doctor import DoctorCreate, DoctorListOut, DoctorOut, DoctorUpdate
+from app.schemas.doctor import DoctorCreate, DoctorListOut, DoctorOut, DoctorUpdate, LocationIn
 from app.schemas.schedule import ScheduleIn, ScheduleOut
-
 
 def _to_out(doctor: Doctor, name: str) -> DoctorOut:
     """Transforme une fiche médecin + son nom en réponse API."""
@@ -19,6 +18,8 @@ def _to_out(doctor: Doctor, name: str) -> DoctorOut:
         address=doctor.address,
         city=doctor.city,
         consultation_duration_min=doctor.consultation_duration_min,
+        latitude=doctor.latitude,
+        longitude=doctor.longitude,
     )
 
 
@@ -142,3 +143,11 @@ def get_doctor_schedule(db: Session, doctor_id: int) -> ScheduleOut:
     if db.get(Doctor, doctor_id) is None:
         raise HTTPException(status_code=404, detail="Médecin introuvable")
     return _schedule_of(db, doctor_id)
+
+def update_my_location(db: Session, user: User, data: LocationIn) -> DoctorOut:
+    doctor = _get_my_doctor(db, user)  # 404 si pas de profil
+    doctor.latitude = data.latitude
+    doctor.longitude = data.longitude
+    db.commit()
+    db.refresh(doctor)
+    return _to_out(doctor, user.name)
