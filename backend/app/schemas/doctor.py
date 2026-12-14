@@ -14,6 +14,7 @@ class DoctorOut(BaseModel):
     consultation_duration_min: int
     latitude: float | None = None
     longitude: float | None = None
+    distance_km: float | None = None
 
 
 class DoctorListOut(BaseModel):
