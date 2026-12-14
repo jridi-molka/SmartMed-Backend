@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_role
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.doctor import DoctorCreate, DoctorListOut, DoctorOut, DoctorUpdate
+from app.schemas.doctor import DoctorCreate, DoctorListOut, DoctorOut, DoctorUpdate, LocationIn
 from app.services import doctor_service
 from app.schemas.schedule import ScheduleIn, ScheduleOut
 
@@ -83,10 +83,10 @@ def replace_my_schedule(
     return doctor_service.replace_my_schedule(db, user, data)
 
 
-
-
-
-
+@router.put("/me/location", response_model=DoctorOut)
+def update_my_location(data: LocationIn, db: Session = Depends(get_db),
+                       user: User = Depends(require_role("doctor"))):
+    return doctor_service.update_my_location(db, user, data)
 
 
 
@@ -107,3 +107,4 @@ def read_doctor_schedule(
     user: User = Depends(get_current_user),
 ):
     return doctor_service.get_doctor_schedule(db, doctor_id)
+

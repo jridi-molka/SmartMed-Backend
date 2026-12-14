@@ -12,6 +12,8 @@ class DoctorOut(BaseModel):
     address: str | None = None
     city: str | None = None
     consultation_duration_min: int
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class DoctorListOut(BaseModel):
@@ -42,3 +44,7 @@ class DoctorUpdate(BaseModel):
     address: str | None = Field(default=None, max_length=255)
     city: str | None = Field(default=None, max_length=100)
     consultation_duration_min: int | None = Field(default=None, ge=5, le=120)    
+
+class LocationIn(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
