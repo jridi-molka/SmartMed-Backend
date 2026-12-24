@@ -13,6 +13,9 @@ AI_DIR = Path(__file__).resolve().parents[3] / "AI"
 if str(AI_DIR) not in sys.path:
     sys.path.append(str(AI_DIR))
 
+# Le cerveau du modèle d'attente (créé par AI/waiting_time/train_model.py)
+WAIT_MODEL_PATH = AI_DIR / "models" / "wait_model.joblib"
+
 MIN_DONE_FOR_MEASURE = 3
 DELAY_WINDOW_DAYS = 30
 MAX_WAIT_MIN = 240
@@ -20,8 +23,12 @@ MAX_WAIT_MIN = 240
 
 def call_model(patients_before, avg_consultation_min, hour_of_day,
                day_of_week, doctor_avg_delay_min):
-    from waiting_time.predict import predict_wait_time
-    return predict_wait_time(
+    """Appelle le vrai modèle IA. S'il n'est pas entraîné, on lève une erreur
+    pour que estimate_wait utilise la formule et l'écrive honnêtement."""
+    if not WAIT_MODEL_PATH.exists():
+        raise FileNotFoundError("wait model not trained")
+    from waiting_time.predict import predict_wait_time_ml
+    return predict_wait_time_ml(
         patients_before=patients_before,
         avg_consultation_min=avg_consultation_min,
         hour_of_day=hour_of_day,
