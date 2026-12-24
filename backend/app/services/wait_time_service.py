@@ -20,7 +20,7 @@ MAX_WAIT_MIN = 240
 
 def call_model(patients_before, avg_consultation_min, hour_of_day,
                day_of_week, doctor_avg_delay_min):
-    from AI.waiting_time.predict import predict_wait_time
+    from waiting_time.predict import predict_wait_time
     return predict_wait_time(
         patients_before=patients_before,
         avg_consultation_min=avg_consultation_min,

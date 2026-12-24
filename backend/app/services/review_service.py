@@ -2,7 +2,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
+from app.services import review_analysis_service
 from app.models.appointment import Appointment
 from app.models.doctor import Doctor
 from app.models.review import Review
@@ -42,6 +42,9 @@ def create_review(db: Session, user: User, appointment_id: int, data: ReviewCrea
     # Règle 2 : consultation terminée
     if appointment.status != "completed":
         raise HTTPException(status_code=409, detail="Le rendez-vous n'est pas terminé")
+    
+    # L'IA lit le commentaire (ou le plan B utilise la note)
+    analysis = review_analysis_service.analyze(data.comment, data.rating)
 
     review = Review(
         patient_id=user.id,
@@ -49,6 +52,10 @@ def create_review(db: Session, user: User, appointment_id: int, data: ReviewCrea
         appointment_id=appointment.id,
         rating=data.rating,
         comment=data.comment,
+        sentiment=analysis["sentiment"],
+        sentiment_score=analysis["score"],
+        themes=analysis["themes"],
+        method=analysis["method"],
     )
     db.add(review)
     try:
