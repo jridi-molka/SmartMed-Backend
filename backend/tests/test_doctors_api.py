@@ -106,7 +106,8 @@ def test_response_hides_private_data(client, doctors):
     item = search(client).json()["items"][0]
     assert set(item) == {
         "id", "user_id", "name", "specialty", "bio",
-        "address", "city", "consultation_duration_min",
+        "address", "city", "consultation_duration_min","latitude", "longitude", "distance_km",
+        "avg_rating", "reviews_count",
     }
 
 
