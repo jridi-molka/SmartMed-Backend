@@ -3,7 +3,8 @@
 Ce dossier contient tout ce qui concerne l'intelligence artificielle du projet : données, préparation des données et futurs modèles.
 
 > **Sprint 1 (actuel)** : définir les données et les variables (features), créer des données simulées, les nettoyer, préparer l'architecture.
-> **Sprint 4** : entraîner et intégrer les modèles dans le backend FastAPI.
+> **Sprint 2** : premiers modèles (temps d'attente, sentiment des avis), comparés à une méthode simple. Résultats en section 12.
+> **Sprint 4** : intégrer les modèles dans le backend FastAPI.
 
 ---
 
@@ -21,8 +22,8 @@ AI/
 │   └── verify_cleaning.py # vérifie le nettoyage en le comparant à reference/
 ├── variables_study.ipynb  # étude des variables : graphiques, corrélations, conclusions par module
 ├── recommendation/        # module de recommandation de médecins (Sprint 4)
-├── waiting_time/          # module de prédiction du temps d'attente (Sprint 4)
-├── sentiment/             # module d'analyse des avis (Sprint 4)
+├── waiting_time/          # module de prédiction du temps d'attente (Sprint 2)
+├── sentiment/             # module d'analyse des avis (Sprint 2)
 ├── requirements.txt       # bibliothèques Python nécessaires
 └── README.md              # ce document
 ```
@@ -265,3 +266,64 @@ pip install -r requirements.txt
     predict_wait_time(3, 15, 10, 0, 5)   # -> 58
 
 **État actuel :** version simple par formule (patients devant × durée + retard + supplément heures de pointe et lundi). Un modèle de machine learning pourra la remplacer plus tard, avec exactement la même signature : le code appelant n'aura pas à changer.
+
+
+## 12. Résultats des modèles (Sprint 2)
+
+### 12.1 Temps d'attente
+
+Script : `AI/waiting_time/train_model.py`. Données : `waiting_history_clean.csv`
+(3 950 lignes), découpées en 80 % apprentissage (3 160) et 20 % test (790),
+`random_state=42`. Mesure : erreur moyenne absolue (MAE), en minutes.
+
+| Méthode | MAE (minutes) |
+|---|---|
+| Baseline : patients devant × durée moyenne | 10,71 |
+| Formule actuelle `predict_wait_time` | **4,24** |
+| Régression linéaire | 24,69 |
+| Forêt aléatoire (RandomForest) | 4,72 |
+
+À retenir :
+- La forêt aléatoire réduit l'erreur de plus de moitié par rapport à la baseline.
+- Elle **ne bat pas** la formule actuelle : les données sont simulées avec cette
+  même formule (plus un peu de hasard), donc la formule est ici la « vérité ».
+  Sur de vraies données, sans formule connue, le modèle serait le plus utile.
+- La régression linéaire fait pire que la baseline : l'attente est un produit
+  (patients × durée), qu'un modèle linéaire ne sait pas représenter.
+
+Utilisation : `predict_wait_time` (formule) est inchangée. `predict_wait_time_ml`
+(même signature) utilise le modèle `AI/models/wait_model.joblib` s'il existe,
+sinon retombe sur la formule.
+
+### 12.2 Sentiment des avis
+
+Scripts : `AI/sentiment/train_sentiment.py` et `AI/sentiment/analyze.py`.
+Méthode : TF-IDF (mots et paires de mots) + régression logistique, 3 classes
+(positive, neutral, negative).
+
+- `reviews_clean.csv` contient 1 168 avis mais seulement **114 textes différents**.
+  Un premier découpage au hasard donnait 100 %, faussé par les doublons
+  entre apprentissage et test. Les doublons sont retirés avant le découpage.
+- Apprentissage : 91 textes, test : 23 textes jamais vus.
+- Exactitude : méthode naïve (toujours la classe la plus fréquente) 43,5 %,
+  modèle 100 % sur ces 23 textes. Échantillon très petit, avis simulés et
+  très marqués : ce chiffre ne prouve pas la qualité sur de vrais avis.
+- Test sur 8 avis écrits à la main (négations, avis mélangés) : **7 sur 8**
+  bien classés. L'erreur concerne un avis mélangé.
+
+`analyze_review(text)` renvoie `{sentiment, score, themes}`. Le score est la
+probabilité de la classe choisie ; les thèmes sont repérés par mots-clés
+(attente, accueil, prix, écoute, compétence, cabinet).
+
+### 12.3 Reproduire
+
+```bash
+source AI/venv/Scripts/activate
+python AI/waiting_time/train_model.py
+python AI/waiting_time/predict.py
+python AI/sentiment/train_sentiment.py
+python AI/sentiment/analyze.py
+```
+
+Les modèles entraînés sont enregistrés dans `AI/models/` (fichiers `.joblib`,
+non versionnés dans Git).
