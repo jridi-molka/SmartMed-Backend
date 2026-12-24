@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import auth, users, slots, appointments, queue, doctors
 from app.api.routes import agenda
+from app.api.routes import reviews
 
 
 app = FastAPI(title="SmartMed API")
@@ -21,6 +22,7 @@ app.include_router(appointments.router)
 app.include_router(agenda.router)
 app.include_router(queue.router)
 app.include_router(doctors.router)
+app.include_router(reviews.router)
 
 @app.get("/")
 def accueil():

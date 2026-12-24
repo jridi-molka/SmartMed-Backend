@@ -2,15 +2,37 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models.doctor import Doctor, DoctorSchedule
+from app.models.doctor import Doctor, DoctorSchedule 
 from app.models.user import User
 from app.schemas.doctor import DoctorCreate, DoctorListOut, DoctorOut, DoctorUpdate, LocationIn
 from app.schemas.schedule import ScheduleIn, ScheduleOut
 
 from math import cos, radians
 from app.services.geo import haversine_km
+from app.models.review import Review
 
-def _to_out(doctor: Doctor, name: str) -> DoctorOut:
+def _ratings_subquery():
+    """Petit tableau : pour chaque médecin, sa moyenne et son nombre d'avis visibles."""
+    return (
+        select(
+            Review.doctor_id.label("doctor_id"),
+            func.avg(Review.rating).label("avg_rating"),
+            func.count(Review.id).label("reviews_count"),
+        )
+        .where(Review.hidden.is_(False))
+        .group_by(Review.doctor_id)
+        .subquery()
+    )
+
+
+def _rating_of(db: Session, doctor_id: int) -> tuple[float | None, int]:
+    """Moyenne et nombre d'avis d'UN médecin (pour les routes qui n'en renvoient qu'un)."""
+    avg, count = db.execute(
+        select(func.avg(Review.rating), func.count(Review.id))
+        .where(Review.doctor_id == doctor_id, Review.hidden.is_(False))
+    ).one()
+    return avg, count
+def _to_out(doctor: Doctor, name: str, avg_rating=None, reviews_count=0) -> DoctorOut:
     """Transforme une fiche médecin + son nom en réponse API."""
     return DoctorOut(
         id=doctor.id,
@@ -23,6 +45,8 @@ def _to_out(doctor: Doctor, name: str) -> DoctorOut:
         consultation_duration_min=doctor.consultation_duration_min,
         latitude=doctor.latitude,
         longitude=doctor.longitude,
+        avg_rating=round(float(avg_rating), 1) if avg_rating is not None else None,
+        reviews_count=reviews_count or 0,
     )
 
 
@@ -36,7 +60,12 @@ def search_doctors(
     limit: int = 20,
 ) -> DoctorListOut:
     # Le nom du médecin est dans la table users : on relie les deux tables.
-    query = select(Doctor, User.name).join(User, Doctor.user_id == User.id)
+    ratings = _ratings_subquery()
+    query = (
+    select(Doctor, User.name, ratings.c.avg_rating, ratings.c.reviews_count)
+    .join(User, Doctor.user_id == User.id)
+    .outerjoin(ratings, ratings.c.doctor_id == Doctor.id)
+)
 
     # Chaque filtre n'est ajouté que s'il est fourni.
     if specialty:
@@ -51,7 +80,7 @@ def search_doctors(
 
     order = User.name.desc() if sort == "-name" else User.name.asc()
     rows = db.execute(query.order_by(order).offset(skip).limit(limit)).all()
-    return DoctorListOut(items=[_to_out(d, n) for d, n in rows], total=total)
+    return DoctorListOut(items=[_to_out(d, n, a, c) for d, n, a, c in rows], total=total)
 
 
 def list_specialties(db: Session) -> list[str]:
@@ -172,9 +201,12 @@ def nearby_doctors(
     dlat = radius_km / KM_PER_DEGREE
     dlon = radius_km / (KM_PER_DEGREE * max(cos(radians(lat)), 0.01))
 
+    ratings = _ratings_subquery()
     query = (
-        select(Doctor, User.name)
+        select(Doctor, User.name, ratings.c.avg_rating, ratings.c.reviews_count)
         .join(User, Doctor.user_id == User.id)
+        .outerjoin(ratings, ratings.c.doctor_id == Doctor.id)
+        .where(Doctor.latitude.is_not(None), Doctor.longitude.is_not(None))
         .where(Doctor.latitude.is_not(None), Doctor.longitude.is_not(None))
         .where(Doctor.latitude.between(lat - dlat, lat + dlat))
         .where(Doctor.longitude.between(lon - dlon, lon + dlon))
@@ -184,13 +216,28 @@ def nearby_doctors(
 
     # 2. Distance exacte pour les médecins du carré seulement
     results = []
-    for doctor, name in db.execute(query).all():
+    for doctor, name, avg, count in db.execute(query).all():
         distance = haversine_km(lat, lon, doctor.latitude, doctor.longitude)
         if distance <= radius_km:  # le carré a des coins plus loin que le rayon
-            out = _to_out(doctor, name)
+            out = _to_out(doctor, name, avg, count)
             out.distance_km = round(distance, 1)
             results.append(out)
 
     # 3. Tri et pagination
     results.sort(key=lambda d: d.distance_km)
     return DoctorListOut(items=results[skip : skip + limit], total=len(results))
+def get_doctor(db: Session, doctor_id: int) -> DoctorOut:
+    row = db.execute(
+        select(Doctor, User.name)
+        .join(User, Doctor.user_id == User.id)
+        .where(Doctor.id == doctor_id)
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Médecin introuvable")
+    doctor, name = row
+    return _to_out(doctor, name, *_rating_of(db, doctor.id))
+
+
+def get_my_profile(db: Session, user: User) -> DoctorOut:
+    doctor = _get_my_doctor(db, user)
+    return _to_out(doctor, user.name, *_rating_of(db, doctor.id))

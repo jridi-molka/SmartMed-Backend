@@ -15,6 +15,8 @@ class DoctorOut(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     distance_km: float | None = None
+    avg_rating: float | None = None
+    reviews_count: int = 0
 
 
 class DoctorListOut(BaseModel):
