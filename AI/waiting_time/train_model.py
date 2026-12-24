@@ -3,6 +3,7 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
+from predict import predict_wait_time
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error
@@ -36,6 +37,21 @@ def main():
     baseline = X_test["patients_before"] * X_test["avg_consultation_min"]
     results = {"Baseline (patients x durée)": mean_absolute_error(y_test, baseline)}
 
+    # Formule actuelle de predict_wait_time (écrite à la main)
+    formule = X_test.apply(
+        lambda r: predict_wait_time(
+            int(r["patients_before"]),
+            r["avg_consultation_min"],
+            int(r["hour_of_day"]),
+            int(r["day_of_week"]),
+            r["doctor_avg_delay_min"],
+        ),
+        axis=1,
+    )
+    results["Formule actuelle (predict_wait_time)"] = mean_absolute_error(
+        y_test, formule
+    )
+
     models = {
         "LinearRegression": LinearRegression(),
         "RandomForest": RandomForestRegressor(n_estimators=200, random_state=42),
@@ -48,7 +64,7 @@ def main():
 
     print("Erreur moyenne (MAE, en minutes) :")
     for name, mae in results.items():
-        print(f"  {name:30s} {mae:6.2f} min")
+        print(f"  {name:38s} {mae:6.2f} min")
 
     best = min(fitted, key=lambda n: results[n])
     print(f"\nMeilleur modèle : {best}")
