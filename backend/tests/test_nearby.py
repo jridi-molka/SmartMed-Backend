@@ -1,26 +1,8 @@
-from app.core.security import hash_password
-from app.models.doctor import Doctor
-from app.models.user import User, UserRole
-from tests.helpers import patient_header
-
+from tests.helpers import add_doctor, patient_header
 # Le patient est au centre de Tunis
 PATIENT = {"lat": 36.8065, "lon": 10.1815}
 
 
-def add_doctor(db, email, name, lat, lon, specialty="Cardiologue", city="Tunis",
-               verified=True, active=True):
-    """Crée un médecin à une position donnée (lat/lon peuvent être None)."""
-    user = User(name=name, email=email, is_active=active,
-                password_hash=hash_password("123456"), role=UserRole.DOCTOR)
-    db.add(user)
-    db.flush()
-    doctor = Doctor(user_id=user.id, specialty=specialty, city=city,
-                    consultation_duration_min=20, latitude=lat, longitude=lon,
-                    is_verified=verified)
-    db.add(doctor)
-    db.commit()
-    db.refresh(doctor)
-    return doctor
 
 
 def setup_three_doctors(db):
