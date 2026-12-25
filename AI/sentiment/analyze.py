@@ -1,19 +1,18 @@
 """Analyse d'un avis : sentiment, score de confiance et thèmes."""
 from pathlib import Path
-
 import joblib
+import sys
+# Permet de lancer ce fichier directement (python sentiment/analyze.py) :
+# on ajoute le dossier AI à la liste des endroits où Python cherche les modules.
+AI_DIR = Path(__file__).resolve().parents[1]
+if str(AI_DIR) not in sys.path:
+    sys.path.insert(0, str(AI_DIR))
+
+from sentiment.themes import THEMES, find_themes  # noqa: E402
+
 
 MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "sentiment_model.joblib"
 
-# Thèmes repérés par mots-clés (méthode simple et explicable)
-THEMES = {
-    "attente": ["attente", "attendu", "attendre", "retard", "longtemps", "patienter"],
-    "accueil": ["accueil", "secrétaire", "réception", "aimable", "poli"],
-    "prix": ["prix", "tarif", "cher", "coût", "honoraires", "payer"],
-    "écoute": ["écoute", "explique", "expliqué", "explications", "rassurant"],
-    "compétence": ["compétent", "professionnel", "diagnostic", "efficace"],
-    "cabinet": ["propre", "cabinet", "salle", "hygiène"],
-}
 
 _modele = None
 
@@ -30,10 +29,7 @@ def analyze_review(text: str) -> dict:
     modele = _charger()
     probas = modele.predict_proba([text])[0]
     i = probas.argmax()
-    texte = text.lower()
-    themes = [
-        nom for nom, mots in THEMES.items() if any(mot in texte for mot in mots)
-    ]
+    themes = find_themes(text)
     return {
         "sentiment": str(modele.classes_[i]),
         "score": round(float(probas[i]), 2),
