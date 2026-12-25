@@ -354,20 +354,6 @@ Le modèle n'apprend pas sur ces avis : ils servent uniquement à l'évaluer.
 
 Les erreurs portent surtout sur les avis mitigés (« compétent mais l'attente
 est longue ») et sur les mots absents des avis d'apprentissage.
-**Comparaison avec d'autres modèles** (même TF-IDF pour tous, script `sentiment/compare_models.py`) :
-
-| Modèle | Test simulé (20 %) | 30 avis écrits à la main | Probabilité |
-|---|---|---|---|
-| **Régression logistique (choisi)** | 100 % | **66,7 %** | oui |
-| KNN (k = 5, distance cosinus) | 100 % | 63,3 % | oui |
-| SVM linéaire | 100 % | 60,0 % | non |
-| Forêt aléatoire | 95,7 % | 56,7 % | oui |
-| Arbre de décision | 91,3 % | 46,7 % | oui |
-
-Sur 30 avis, une phrase vaut 3,3 % : l'écart entre les trois premiers (1 à 2 phrases)
-est faible. La régression logistique est retenue car elle obtient le meilleur score,
-donne une probabilité (utilisée pour le seuil de confiance) et reste explicable.
-Les arbres apprennent par cœur les exemples et généralisent moins bien.
 
 ### 13.2 Branchement dans le backend
 
@@ -451,3 +437,98 @@ Au Sprint 4, `wait_time_service.py` appelle `predict_wait_time_ml` (forêt aléa
 MAE 4,7 min contre 10,7 pour la baseline). Si `AI/models/wait_model.joblib` n'existe pas,
 le service utilise la formule simple et renvoie honnêtement `method = "formula"`.
 Pour créer le modèle : `python waiting_time/train_model.py` depuis `AI/`.
+
+### 13.8 Règle d'import depuis le backend
+
+Les ponts du backend ajoutent le dossier `AI/` en tête de `sys.path`, puis importent
+**sans** préfixe `AI.` : `from sentiment.analyze import ...`,
+`from waiting_time.predict import ...`, `from recommendation.score import ...`.
+Avec le préfixe, Python cherche `AI/AI/...` : l'import échoue et le plan B prend la main
+sans erreur visible. C'est arrivé deux fois au Sprint 4 ; depuis, chaque plan B écrit un
+avertissement dans les logs du serveur (`logger.warning`).
+
+La liste des thèmes est dans `sentiment/themes.py`, un fichier sans dépendance : les thèmes
+du plan B fonctionnent même si `joblib` ou `scikit-learn` ne sont pas installés.
+
+
+## 14. Sprint 4 — Recommandation de médecins (BF24)
+
+### 14.1 Méthode : score pondéré multi-critères
+
+Il n'existe pas encore de données de préférence (quel médecin un patient a choisi
+après une recommandation). Un modèle entraîné sur des préférences simulées ne ferait
+que réapprendre les règles utilisées pour les simuler. La recommandation utilise donc
+un **score pondéré multi-critères**, explicable, dans `recommendation/score.py`
+(fonction pure, sans accès à la base).
+
+Chaque critère est ramené entre 0 et 1, multiplié par son poids, puis additionné :
+
+| Critère | Calcul (0 à 1) | Poids |
+|---|---|---|
+| Distance | 1 − distance / rayon (0 au-delà du rayon) | 0,30 |
+| Note | moyenne bayésienne ramenée sur 0–1 : (note − 1) / 4 | 0,30 |
+| Disponibilité | créneau libre aujourd'hui ou demain = 1, dans les 7 jours = 0,5, sinon 0 | 0,25 |
+| Avis positifs | part d'avis positifs selon le modèle de sentiment (0,5 sans avis) | 0,15 |
+
+**Moyenne bayésienne** : note corrigée = (5 × moyenne de la plateforme + somme des notes)
+/ (5 + nombre d'avis). Un médecin noté 5/5 par un seul patient ne passe pas devant un
+médecin noté 4,7/5 par 40 patients. La moyenne utilisée est celle de **toute la
+plateforme**, fournie par le backend (et non celle des seuls médecins proposés).
+
+Chaque recommandation est accompagnée de raisons lisibles (« à 1,4 km »,
+« créneau libre demain », « note 4,6/5 (18 avis) »). À score égal, le plus proche passe
+devant.
+
+### 14.2 Évaluation : scénarios écrits à la main
+
+Sans données réelles, l'évaluation repose sur 5 scénarios où le bon choix fait
+consensus (`recommendation/scenarios.py`). On compare le score pondéré au tri simple
+(note, puis distance) :
+
+| Scénario | Choix attendu | Score pondéré | Tri simple |
+|---|---|---|---|
+| 5/5 avec 1 avis contre 4,7/5 avec 40 avis | le second | OK | erreur |
+| Excellent mais complet contre très bon et libre demain | le second | OK | erreur |
+| Tout près mais mal noté contre plus loin et très bien noté | le second | OK | OK |
+| Même note, 1 km contre 9 km | le plus proche | OK | OK |
+| Nouveau médecin libre aujourd'hui contre médecin moyen complet | le nouveau | OK | erreur |
+| **Total** | | **5/5** | **2/5** |
+
+Le premier essai donnait 4/5 : la moyenne bayésienne était calculée sur les seuls
+médecins proposés, ce qui annulait son effet. Les scénarios ont permis de corriger ce
+défaut.
+
+```bash
+python recommendation/scenarios.py      # depuis AI/
+```
+
+### 14.3 Branchement dans le backend
+
+`backend/app/services/recommendation_service.py` (le pont) :
+
+1. récupère les candidats avec `nearby_doctors` : médecins proches, validés et actifs,
+   avec distance et note ;
+2. calcule la part d'avis positifs (une requête groupée sur `reviews`) ;
+3. calcule le prochain créneau libre sur 7 jours avec `generate_slots` du Sprint 3
+   (horaires et rendez-vous chargés en 2 requêtes, calcul en Python) ;
+4. calcule la note moyenne de la plateforme ;
+5. appelle `recommend(...)`.
+
+Route : `GET /recommendations?lat=&lon=&specialty=&radius_km=&limit=` (patient
+uniquement, rayon ≤ 50 km, au plus 20 résultats). Réponse :
+`{"items": [{"doctor", "score", "reasons"}], "method": "score" | "fallback"}`.
+
+**Plan B** (`method = "fallback"`) : tri par note puis distance, écrit dans le backend
+lui-même, pour fonctionner même si le dossier `AI/` est introuvable. Il est testé en
+simulant une panne du score.
+
+### 14.4 Limites et perspectives
+
+- Les poids sont choisis à la main, pas appris.
+- L'évaluation repose sur 5 scénarios : elle prouve un comportement sensé, pas une
+  satisfaction réelle des patients.
+- **Perspective** : enregistrer les recommandations affichées et les réservations qui
+  suivent. Avec ces vraies données, on pourra ajuster les poids (régression
+  logistique), puis entraîner un modèle de classement (*learning to rank*), évalué par
+  le taux de réservation. Grâce au pont, ce changement ne touche pas le reste de
+  l'application : le score deviendrait le plan B.
