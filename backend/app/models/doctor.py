@@ -4,7 +4,7 @@ from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, String, Tim
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-
+from sqlalchemy import Boolean, false
 
 class Doctor(Base):
     __tablename__ = "doctors"
@@ -20,7 +20,10 @@ class Doctor(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)       
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_verified: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )       
 
     user = relationship("User")
     schedules = relationship(

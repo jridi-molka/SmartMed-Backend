@@ -26,5 +26,7 @@ class QueueEntry(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime)
     predicted_wait_min: Mapped[int | None]
     patients_before: Mapped[int | None]
+    notified_soon_at: Mapped[datetime | None] = mapped_column(DateTime)
+    notified_called_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     appointment = relationship("Appointment")
