@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.models.user import UserRole
 from app.schemas.doctor import DoctorCreate
@@ -53,3 +53,40 @@ class AdminDoctorOut(BaseModel):
 class AdminDoctorListOut(BaseModel):
     items: list[AdminDoctorOut]
     total: int
+
+
+class AdminReviewOut(BaseModel):
+    """Un avis tel que le voit l'admin : avec ce que l'IA a détecté."""
+
+    id: int
+    doctor_id: int
+    patient_id: int
+    patient_name: str
+    rating: int
+    comment: str | None
+    sentiment: str | None
+    sentiment_score: float | None
+    themes: list[str] | None
+    method: str | None
+    hidden: bool
+    hidden_reason: str | None
+    contradiction: bool  # le sentiment de l'IA contredit la note
+    created_at: datetime
+
+
+class AdminReviewListOut(BaseModel):
+    items: list[AdminReviewOut]
+    total: int
+
+
+class AdminReviewUpdate(BaseModel):
+    hidden: bool
+    reason: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def reason_required_to_hide(self):
+        if self.reason is not None:
+            self.reason = self.reason.strip() or None
+        if self.hidden and not self.reason:
+            raise ValueError("A reason is required to hide a review")
+        return self
