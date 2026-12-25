@@ -32,6 +32,11 @@ def _rating_of(db: Session, doctor_id: int) -> tuple[float | None, int]:
         .where(Review.doctor_id == doctor_id, Review.hidden.is_(False))
     ).one()
     return avg, count
+
+def _visible_only(query):
+    """Garde seulement les médecins validés dont le compte est actif."""
+    return query.where(Doctor.is_verified.is_(True), User.is_active.is_(True))
+
 def _to_out(doctor: Doctor, name: str, avg_rating=None, reviews_count=0) -> DoctorOut:
     """Transforme une fiche médecin + son nom en réponse API."""
     return DoctorOut(
@@ -66,7 +71,7 @@ def search_doctors(
     .join(User, Doctor.user_id == User.id)
     .outerjoin(ratings, ratings.c.doctor_id == Doctor.id)
 )
-
+    query = _visible_only(query)
     # Chaque filtre n'est ajouté que s'il est fourni.
     if specialty:
         query = query.where(func.lower(Doctor.specialty) == specialty.lower())
@@ -211,6 +216,7 @@ def nearby_doctors(
         .where(Doctor.latitude.between(lat - dlat, lat + dlat))
         .where(Doctor.longitude.between(lon - dlon, lon + dlon))
     )
+    query = _visible_only(query)
     if specialty:
         query = query.where(func.lower(Doctor.specialty) == specialty.lower())
 
