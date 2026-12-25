@@ -7,14 +7,16 @@ from tests.helpers import patient_header
 PATIENT = {"lat": 36.8065, "lon": 10.1815}
 
 
-def add_doctor(db, email, name, lat, lon, specialty="Cardiologue", city="Tunis"):
+def add_doctor(db, email, name, lat, lon, specialty="Cardiologue", city="Tunis",
+               verified=True, active=True):
     """Crée un médecin à une position donnée (lat/lon peuvent être None)."""
-    user = User(name=name, email=email,
+    user = User(name=name, email=email, is_active=active,
                 password_hash=hash_password("123456"), role=UserRole.DOCTOR)
     db.add(user)
     db.flush()
     doctor = Doctor(user_id=user.id, specialty=specialty, city=city,
-                    consultation_duration_min=20, latitude=lat, longitude=lon)
+                    consultation_duration_min=20, latitude=lat, longitude=lon,
+                    is_verified=verified)
     db.add(doctor)
     db.commit()
     db.refresh(doctor)
@@ -113,3 +115,24 @@ def test_position_obligatoire(client, db):
 def test_sans_token_refuse(client, db):
     r = client.get("/doctors/nearby", params=PATIENT)
     assert r.status_code == 401
+
+def test_medecin_non_valide_cache(client, db):
+    visible = add_doctor(db, "ok@mail.com", "Dr Validé", 36.8100, 10.1800)
+    add_doctor(db, "wait@mail.com", "Dr En attente", 36.8110, 10.1810, verified=False)
+    headers = patient_header(client)
+
+    near = client.get("/doctors/nearby", params={**PATIENT, "radius_km": 10}, headers=headers).json()
+    search = client.get("/doctors", headers=headers).json()
+
+    assert [d["id"] for d in near["items"]] == [visible.id]
+    assert [d["id"] for d in search["items"]] == [visible.id]
+
+
+def test_compte_desactive_cache(client, db):
+    visible = add_doctor(db, "ok@mail.com", "Dr Actif", 36.8100, 10.1800)
+    add_doctor(db, "off@mail.com", "Dr Désactivé", 36.8110, 10.1810, active=False)
+    headers = patient_header(client)
+
+    near = client.get("/doctors/nearby", params={**PATIENT, "radius_km": 10}, headers=headers).json()
+
+    assert [d["id"] for d in near["items"]] == [visible.id]
