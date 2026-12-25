@@ -111,3 +111,7 @@ webcolors==25.10.0
 webencodings==0.6.1
 websocket-client==1.9.2
 widgetsnbextension==4.0.16
+joblib==1.6.0
+numpy==2.2.6
+pandas==2.3.3
+scikit-learn==1.7.2

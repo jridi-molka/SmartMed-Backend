@@ -2,9 +2,10 @@
 
 Ce dossier contient tout ce qui concerne l'intelligence artificielle du projet : données, préparation des données et futurs modèles.
 
-> **Sprint 1 (actuel)** : définir les données et les variables (features), créer des données simulées, les nettoyer, préparer l'architecture.
+> **Sprint 1** : définir les données et les variables (features), créer des données simulées, les nettoyer, préparer l'architecture.
 > **Sprint 2** : premiers modèles (temps d'attente, sentiment des avis), comparés à une méthode simple. Résultats en section 12.
-> **Sprint 4** : intégrer les modèles dans le backend FastAPI.
+> **Sprint 3** : prédiction du temps d'attente branchée sur la file d'attente.
+> **Sprint 4 (actuel)** : analyse des avis intégrée au backend (section 13), puis recommandation de médecins.
 
 ---
 
@@ -310,6 +311,8 @@ Méthode : TF-IDF (mots et paires de mots) + régression logistique, 3 classes
   très marqués : ce chiffre ne prouve pas la qualité sur de vrais avis.
 - Test sur 8 avis écrits à la main (négations, avis mélangés) : **7 sur 8**
   bien classés. L'erreur concerne un avis mélangé.
+- Évaluation plus large au Sprint 4 sur 30 avis écrits à la main : **66,7 %**
+  (voir section 13.1). C'est le chiffre à retenir.
 
 `analyze_review(text)` renvoie `{sentiment, score, themes}`. Le score est la
 probabilité de la classe choisie ; les thèmes sont repérés par mots-clés
@@ -327,3 +330,124 @@ python AI/sentiment/analyze.py
 
 Les modèles entraînés sont enregistrés dans `AI/models/` (fichiers `.joblib`,
 non versionnés dans Git).
+
+## 13. Sprint 4 — Analyse des avis intégrée au backend
+
+### 13.1 Évaluation honnête du modèle de sentiment
+
+Le 100 % de la section 12.2 est obtenu sur des avis simulés, générés à partir
+de modèles de phrases : le test ressemble trop à l'apprentissage. Pour mesurer
+la qualité sur des phrases vraiment nouvelles, on a écrit **30 avis à la main**
+(10 positifs, 10 neutres, 10 négatifs), jamais utilisés pour l'apprentissage :
+formulations variées, négations (« Je ne recommande pas »), fautes et absence
+d'accents, avis mitigés.
+
+| Test | Exactitude |
+|---|---|
+| Réponse au hasard (3 classes équilibrées) | 33,3 % |
+| Modèle, 20 % de test des avis simulés | 100 % |
+| **Modèle, 30 avis écrits à la main** | **66,7 %** |
+
+Fichiers : `sentiment/test_manuel.csv` (les 30 avis et leur sentiment) et
+`sentiment/evaluate_manual.py` (score, matrice de confusion, liste des erreurs).
+Le modèle n'apprend pas sur ces avis : ils servent uniquement à l'évaluer.
+
+Les erreurs portent surtout sur les avis mitigés (« compétent mais l'attente
+est longue ») et sur les mots absents des avis d'apprentissage.
+**Comparaison avec d'autres modèles** (même TF-IDF pour tous, script `sentiment/compare_models.py`) :
+
+| Modèle | Test simulé (20 %) | 30 avis écrits à la main | Probabilité |
+|---|---|---|---|
+| **Régression logistique (choisi)** | 100 % | **66,7 %** | oui |
+| KNN (k = 5, distance cosinus) | 100 % | 63,3 % | oui |
+| SVM linéaire | 100 % | 60,0 % | non |
+| Forêt aléatoire | 95,7 % | 56,7 % | oui |
+| Arbre de décision | 91,3 % | 46,7 % | oui |
+
+Sur 30 avis, une phrase vaut 3,3 % : l'écart entre les trois premiers (1 à 2 phrases)
+est faible. La régression logistique est retenue car elle obtient le meilleur score,
+donne une probabilité (utilisée pour le seuil de confiance) et reste explicable.
+Les arbres apprennent par cœur les exemples et généralisent moins bien.
+
+### 13.2 Branchement dans le backend
+
+Le backend n'appelle jamais l'IA directement : il passe par un seul fichier,
+`backend/app/services/review_analysis_service.py` (le « pont »), comme
+`wait_time_service.py` pour le temps d'attente.
+
+```
+Patient publie un avis
+   → review_service.create_review   (règles : son rendez-vous, terminé, un seul avis)
+   → review_analysis_service.analyze(commentaire, note)
+   → AI/sentiment/analyze.py : analyze_review(texte)
+   → AI/models/sentiment_model.joblib
+```
+
+`analyze(text, rating)` renvoie `{sentiment, score, themes, method}`, enregistrés
+dans les colonnes `sentiment`, `sentiment_score`, `themes` et `method` de la
+table `reviews`, au moment où l'avis est créé.
+
+Le modèle est léger (quelques millisecondes par avis) : l'analyse se fait
+directement, sans tâche de fond.
+
+### 13.3 Plan B (l'IA ne bloque jamais l'application)
+
+| Situation | Ce qui est utilisé | `method` |
+|---|---|---|
+| Commentaire présent, modèle sûr de lui (confiance ≥ 0,5) | Sentiment et thèmes du modèle | `model` |
+| Confiance du modèle < 0,5 | Sentiment déduit de la note, thèmes du modèle | `rules` |
+| Pas de commentaire | Sentiment déduit de la note, pas de thème | `rules` |
+| Modèle absent, import raté, réponse inattendue | Sentiment déduit de la note, thèmes par mots-clés | `rules` |
+
+Sentiment déduit de la note : 4–5 étoiles = positive, 3 = neutral, 1–2 = negative.
+Le seuil de confiance est la constante `MIN_CONFIDENCE` du pont.
+
+### 13.4 Analyse des avis déjà en base
+
+Les avis créés avant l'intégration (par exemple les avis de démonstration
+insérés en SQL) n'ont pas de sentiment. Depuis le dossier `backend/` :
+
+```bash
+python -m app.db.analyze_existing_reviews          # seulement les avis pas encore analysés
+python -m app.db.analyze_existing_reviews --all    # tous les avis (après un nouvel entraînement)
+```
+
+Le script est rejouable : un second lancement affiche « 0 avis analysés ».
+
+Résultat sur les 149 avis de démonstration : 90 traités par le modèle,
+59 par le plan B (pas de commentaire, ou confiance du modèle sous 0,5).
+Répartition : 128 positifs, 14 neutres, 7 négatifs, cohérente avec les notes
+de démonstration, surtout de 4 et 5 étoiles.
+
+### 13.5 Préparer les modèles après un clone
+
+Les fichiers `.joblib` ne sont pas dans Git. Après un clone, il faut les
+recréer une fois, depuis le dossier `AI/` :
+
+```bash
+pip install joblib pandas scikit-learn
+python sentiment/train_sentiment.py
+python sentiment/evaluate_manual.py      # facultatif : vérifier le 66,7 %
+```
+
+Le backend utilise le même environnement virtuel : `joblib`, `pandas` et
+`scikit-learn` doivent aussi figurer dans `backend/requirements.txt`.
+Sans le modèle, l'application fonctionne avec le plan B (`method = rules`).
+L'entraînement est reproductible (`random_state=42`) : tout le monde obtient
+le même modèle.
+
+### 13.6 Limites
+
+- 91 avis d'apprentissage seulement, tous simulés : le modèle reconnaît mal
+  les formulations qu'il n'a jamais vues.
+- Les thèmes sont détectés par mots-clés : un mot absent de la liste
+  `THEMES` n'est pas reconnu.
+- Amélioration prévue : réentraîner avec les vrais avis collectés par
+  l'application, puis relancer `analyze_existing_reviews --all`.
+
+### 13.7 Temps d'attente : vrai modèle branché
+
+Au Sprint 4, `wait_time_service.py` appelle `predict_wait_time_ml` (forêt aléatoire,
+MAE 4,7 min contre 10,7 pour la baseline). Si `AI/models/wait_model.joblib` n'existe pas,
+le service utilise la formule simple et renvoie honnêtement `method = "formula"`.
+Pour créer le modèle : `python waiting_time/train_model.py` depuis `AI/`.
