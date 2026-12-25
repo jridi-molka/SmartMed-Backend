@@ -5,7 +5,7 @@ from app.models.doctor import Doctor, DoctorSchedule
 from app.models.user import User, UserRole
 
 
-def create_doctor(db, weekday=0, start=time(9, 0), end=time(12, 0), duration=20):
+def create_doctor(db, weekday=0, start=time(9, 0), end=time(12, 0), duration=20,is_verified=True):
     user = User(
         name="Dr Salma", email="salma@mail.com",
         password_hash=hash_password("123456"), role=UserRole.DOCTOR,

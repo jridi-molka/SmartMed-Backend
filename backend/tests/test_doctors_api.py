@@ -21,6 +21,7 @@ def make_doctor(db, name, specialty="Généraliste", city="Tunis"):
         specialty=specialty,
         city=city,
         consultation_duration_min=20,
+        is_verified=True,
     )
     db.add(doctor)
     db.commit()
@@ -275,12 +276,24 @@ def test_doctor_only_modifies_own_profile(client, db):
     assert client.get("/doctors/me", headers=hb).json()["bio"] == "bio de B"
 
 
-def test_new_profile_appears_in_public_search(client, db):
+def test_new_profile_appears_in_search_only_after_validation(client, db):
     make_doctor_account(db, "nouveau@mail.com")
     h = login_header(client, "nouveau@mail.com")
-    client.post("/doctors/me", json=PROFILE, headers=h)
-    r = client.get("/doctors", params={"name": "Nouveau"}, headers=patient_header(client))
-    assert r.json()["total"] == 1    
+    doctor_id = client.post("/doctors/me", json=PROFILE, headers=h).json()["id"]
+    patient = patient_header(client)
+
+    # 1. Juste après la création : en attente de validation, donc invisible
+    r = client.get("/doctors", params={"name": "Nouveau"}, headers=patient)
+    assert r.json()["total"] == 0
+
+    # 2. L'admin valide le médecin (fait ici directement en base)
+    doctor = db.get(Doctor, doctor_id)
+    doctor.is_verified = True
+    db.commit()
+
+    # 3. Maintenant, il apparaît dans la recherche
+    r = client.get("/doctors", params={"name": "Nouveau"}, headers=patient)
+    assert r.json()["total"] == 1  
 
 
 
