@@ -1,0 +1,34 @@
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_role
+from app.db.session import get_db
+from app.models.user import User, UserRole
+from app.schemas.admin import AdminUserListOut, AdminUserOut, AdminUserUpdate
+from app.services import admin_service
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/users", response_model=AdminUserListOut)
+def list_users(
+    role: UserRole | None = None,
+    q: str | None = Query(default=None, max_length=100),
+    is_active: bool | None = None,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_role("admin")),
+):
+    items, total = admin_service.list_users(db, role, q, is_active, skip, limit)
+    return {"items": items, "total": total}
+
+
+@router.patch("/users/{user_id}", response_model=AdminUserOut)
+def update_user(
+    user_id: int,
+    data: AdminUserUpdate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+):
+    return admin_service.set_active(db, admin, user_id, data.is_active)
