@@ -33,3 +33,8 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# B5 : mesures locales et choix de déploiement
+AI/data/local/
+AI/models/wait_v2.active
+AI/models/*.tmp

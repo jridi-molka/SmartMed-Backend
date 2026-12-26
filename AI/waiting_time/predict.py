@@ -12,7 +12,11 @@ SUPPLEMENT_LUNDI_MIN = 2    # minutes ajoutées le lundi (0 = lundi)
 
 from pathlib import Path
 
-MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "wait_model.joblib"
+MODEL_DIR = Path(__file__).resolve().parents[1] / "models"
+V1_PATH = MODEL_DIR / "wait_model.joblib"
+V2_PATH = MODEL_DIR / "wait_v2.joblib"
+PROMOTION = MODEL_DIR / "wait_v2.active"
+MODEL_PATH = V2_PATH if PROMOTION.exists() and V2_PATH.exists() else V1_PATH
 
 def predict_wait_time(
     patients_before: int,
@@ -50,12 +54,15 @@ def predict_wait_time_ml(
     hour_of_day: int,
     day_of_week: int,
     doctor_avg_delay_min: float,
+    *, strict: bool = False,
 ) -> int:
     """Estimation par le modèle ML ; repli sur la formule s'il est indisponible."""
     args = (patients_before, avg_consultation_min, hour_of_day,
             day_of_week, doctor_avg_delay_min)
     bundle = _charger_modele()
     if bundle is None:
+        if strict:
+            raise RuntimeError("Modèle indisponible")
         return predict_wait_time(*args)
     try:
         import pandas as pd
@@ -63,6 +70,8 @@ def predict_wait_time_ml(
         ligne = pd.DataFrame([args], columns=bundle["features"])
         return round(max(float(bundle["model"].predict(ligne)[0]), 0))
     except Exception:
+        if strict:
+            raise
         return predict_wait_time(*args)
 
 

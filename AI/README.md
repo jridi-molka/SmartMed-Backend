@@ -532,3 +532,64 @@ simulant une panne du score.
   logistique), puis entraîner un modèle de classement (*learning to rank*), évalué par
   le taux de réservation. Grâce au pont, ce changement ne touche pas le reste de
   l'application : le score deviendrait le plan B.
+
+## 15. Sprint 4 — Réentraînement du temps d’attente (B5)
+
+### Décision du 27 décembre 2026
+
+Sur la base locale du cabinet de démonstration, les deux entrées de file sont
+encore en attente. Les rendez-vous du seed ne possèdent pas les horodatages
+d’un passage réel. **0 consultation exploitable, 0 paire réelle réservée au test.**
+Le candidat Random Forest v2 a été entraîné avec 3 950 lignes simulées et
+aucune ligne réelle. Le modèle v1 reste actif en l’absence de preuve de gain.
+
+| Méthode | MAE sur les mêmes arrivées réelles (minutes) |
+| --- | --- |
+| Formule de la file | Indisponible |
+| v1 (wait_model.joblib) | Indisponible |
+| v2 (wait_v2.joblib) | Indisponible |
+
+Ces résultats décrivent le relevé initial. **Indisponible ne vaut pas zéro.**
+Après collecte, consigner ici le nombre d’arrivées et les trois valeurs produites
+par le script. Les scores simulés du sprint 2 restent séparés.
+
+### Reproduire avec le Python du backend
+
+Depuis la racine du dépôt, utiliser le fichier de configuration local du backend
+et une base migrée. Pour reconstruire v1 uniquement si son fichier manque :
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+cd backend
+python -m pip install -r requirements.txt
+if (!(Test-Path ..\AI\models\wait_model.joblib)) { python ..\AI\waiting_time\train_model.py }
+python ..\AI\waiting_time\train_v2.py
+```
+
+Le dossier existant `AI/waiting_time/` correspond à `AI/wait_time/` dans le guide.
+Le script appelle directement `export_real.py`. Le CSV local
+`AI/data/local/waiting_real.csv` ne contient ni identifiants, ni dates exactes,
+ni commentaires. Les modèles et ce CSV restent hors Git. Le champ `source`
+vaut `real` ou `simulated` dans les données d’apprentissage.
+
+1. Un patient pointe, le médecin démarre puis termine la consultation.
+   La cible est le délai entre le pointage et le début, en minutes. Seules les
+   consultations terminées avec prédiction et rang enregistrés sont retenues.
+2. Les calculs du backend reconstruisent la durée habituelle, le retard et le
+   temps déjà écoulé au pointage. La durée déclarée actuelle sert de secours
+   si moins de trois consultations du jour étaient terminées. Une modification
+   ultérieure de cette durée ou de l’horaire peut donc influencer la relecture.
+3. Les 20 % d’arrivées réelles les plus récentes, arrondis au supérieur et
+   regroupés en cas d’égalité, sont réservés au test. Seules les consultations
+   terminées avant cette coupure complètent les données simulées du sprint 3.
+4. La comparaison applique les arrondis de production et le plancher du RDV
+   aux trois méthodes. La page B4 rapporte les prédictions enregistrées lors du
+   pointage. B5 compare les deux versions hors ligne sur la période de test.
+   Un petit échantillon de démonstration ne permet pas de généraliser les scores.
+
+Pour autoriser une bascule locale, relancer avec
+`python ..\AI\waiting_time\train_v2.py --deploy`. Uniquement en cas de MAE
+réelle strictement inférieure à v1, le script crée le marqueur local
+`AI/models/wait_v2.active`. Redémarrer l’API pour relire MODEL_PATH.
+Pour revenir à v1, retirer uniquement ce marqueur et redémarrer.
+La sélection locale ne modifie pas une image Docker déjà construite.

@@ -14,7 +14,7 @@ if str(AI_DIR) not in sys.path:
     sys.path.append(str(AI_DIR))
 
 # Le cerveau du modèle d'attente (créé par AI/waiting_time/train_model.py)
-WAIT_MODEL_PATH = AI_DIR / "models" / "wait_model.joblib"
+from waiting_time.predict import MODEL_PATH as WAIT_MODEL_PATH
 
 MIN_DONE_FOR_MEASURE = 3
 DELAY_WINDOW_DAYS = 30
@@ -34,6 +34,7 @@ def call_model(patients_before, avg_consultation_min, hour_of_day,
         hour_of_day=hour_of_day,
         day_of_week=day_of_week,
         doctor_avg_delay_min=doctor_avg_delay_min,
+        strict=True,
     )
 
 
@@ -41,12 +42,13 @@ def round_to_5(minutes: float) -> int:
     return int((minutes + 2.5) // 5 * 5)
 
 
-def measured_avg_duration(db: Session, doctor: Doctor, today) -> float | None:
+def measured_avg_duration(db: Session, doctor: Doctor, today, *, before=None) -> float | None:
     rows = db.execute(
         select(QueueEntry.started_at, QueueEntry.ended_at).where(
             QueueEntry.doctor_id == doctor.id,
             QueueEntry.date == today,
             QueueEntry.status == "done",
+            QueueEntry.ended_at <= before if before is not None else True,
         )
     ).all()
     durations = [(r.ended_at - r.started_at).total_seconds() / 60
@@ -63,7 +65,8 @@ def doctor_avg_delay(db: Session, doctor: Doctor, avg: float, now: datetime) -> 
                QueueEntry.patients_before)
         .where(QueueEntry.doctor_id == doctor.id,
                QueueEntry.date >= since,
-               QueueEntry.started_at.is_not(None),
+               QueueEntry.started_at < now,
+               QueueEntry.started_at >= QueueEntry.checked_in_at,
                QueueEntry.patients_before.is_not(None))
     ).all()
     delays = [
@@ -71,38 +74,49 @@ def doctor_avg_delay(db: Session, doctor: Doctor, avg: float, now: datetime) -> 
         for r in rows
     ]
     return sum(delays) / len(delays) if delays else 0.0
+
+
 def current_elapsed(db: Session, doctor: Doctor, now: datetime) -> float:
     started = db.scalar(
         select(QueueEntry.started_at).where(
             QueueEntry.doctor_id == doctor.id,
             QueueEntry.date == now.date(),
-            QueueEntry.status == "in_consultation",
-        )
+            QueueEntry.started_at < now,
+            (QueueEntry.ended_at > now) | (
+                QueueEntry.ended_at.is_(None) & (QueueEntry.status == "in_consultation")
+            ),
+        ).order_by(QueueEntry.started_at.desc()).limit(1)
     )
     if started is None:
         return 0.0
     return max(0.0, (now - started).total_seconds() / 60)
 
 
+def wait_features(db: Session, doctor: Doctor, patients_before: int, now: datetime):
+    """Variables disponibles à l’instant du pointage, y compris en relecture."""
+    avg = measured_avg_duration(db, doctor, now.date(), before=now) or doctor.consultation_duration_min
+    return {
+        "patients_before": patients_before,
+        "avg_consultation_min": avg,
+        "hour_of_day": now.hour,
+        "day_of_week": now.weekday(),
+        "doctor_avg_delay_min": doctor_avg_delay(db, doctor, avg, now),
+    }
+
+
+def formula_minutes(db, doctor, now, patients_before, avg):
+    spent = min(current_elapsed(db, doctor, now), avg) if patients_before >= 1 else 0.0
+    return round_to_5(max(0.0, patients_before * avg - spent))
+
+
 def estimate_wait(db: Session, doctor: Doctor, patients_before: int,
                   now: datetime | None = None) -> tuple[int, str]:
     now = now or now_local()
-    avg = measured_avg_duration(db, doctor, now.date()) or doctor.consultation_duration_min
-    delay = doctor_avg_delay(db, doctor, avg, now)
-
-    spent = min(current_elapsed(db, doctor, now), avg) if patients_before >= 1 else 0.0
-    baseline = max(0.0, patients_before * avg - spent)
-
+    features = wait_features(db, doctor, patients_before, now)
     try:
-        minutes = call_model(
-            patients_before=patients_before,
-            avg_consultation_min=avg,
-            hour_of_day=now.hour,
-            day_of_week=now.weekday(),
-            doctor_avg_delay_min=delay,
-        )
+        minutes = call_model(**features)
         if not (0 <= minutes <= MAX_WAIT_MIN):
             raise ValueError("prediction out of range")
         return round_to_5(minutes), "model"
     except Exception:
-        return round_to_5(baseline), "formula"
+        return formula_minutes(db, doctor, now, patients_before, features["avg_consultation_min"]), "formula"
