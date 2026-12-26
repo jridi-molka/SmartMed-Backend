@@ -76,7 +76,7 @@ redémarrer le backend. Séparer les origines par des virgules, sans chemin.
 - [x] PostgreSQL sans port publié, rôle applicatif distinct du superutilisateur, API non-root sur la boucle locale.
 - [x] Avis liés aux consultations terminées, nom patient abrégé, rayon et pagination des recherches plafonnés à 50 km et 50 résultats.
 - [ ] Historique Git : un ancien fichier de configuration figure dans le commit `47580f6`. Les valeurs locales contrôlées ont changé. Vérifier la révocation dans tout autre environnement et coordonner avec l’équipe un éventuel nettoyage de l’historique.
-- [ ] Vérifier sur Docker Desktop le démarrage à froid, Swagger, puis la persistance après arrêt et redémarrage.
+- [x] Docker Desktop vérifié : démarrage à froid, Swagger HTTP 200 et deux services sains après recréation des conteneurs. Le même identifiant PostgreSQL confirme la réutilisation du cluster après `docker compose down` puis `docker compose up -d`.
 
 Tests depuis `backend/` avec la base de test dédiée :
 `python -m pytest tests/test_security.py tests/test_auth.py tests/test_account_disabled.py -q`.
