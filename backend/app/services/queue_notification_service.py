@@ -62,13 +62,14 @@ def check_queue(db: Session, entry_id: int) -> None:
             )
             entry.notified_called_at = now
         elif entry.status == "waiting" and entry.notified_soon_at is None:
-            snap = queue_service.queue_snapshot(db, entry, store=True)
+            snap = queue_service.queue_snapshot(db, entry)
             minutes = snap["estimated_wait_minutes"]
             before = snap["patients_before"]
             if before <= SOON_MAX_PATIENTS or minutes <= SOON_MAX_MINUTES:
                 _add_notification(
                     db, entry, "queue_soon", "Bientôt votre tour",
-                    _soon_body(before, minutes),
+                    f"{snap['updated_at']:%H:%M} - " + _soon_body(before, minutes)
+                    + " Consultez la file pour actualiser l'estimation.",
                 )
                 entry.notified_soon_at = now
     db.commit()

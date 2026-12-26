@@ -1,5 +1,6 @@
 from datetime import time
 
+from app.models.queue_entry import QueueEntry
 from app.models.notification import Notification
 from tests.helpers import create_doctor, doctor_header
 from tests.helpers_queue import get_user_id, insert_appointment
@@ -93,10 +94,18 @@ def test_next_patient_is_notified_when_the_queue_moves(client, db):
     ]
     assert _count(db, users[3], "queue_soon") == 0  # trop loin pour l'instant
 
+    fourth = db.query(QueueEntry).filter_by(patient_id=users[3]).one()
+    initial = (fourth.patients_before, fourth.predicted_wait_min)
+    assert initial[0] == 3
     dh = doctor_header(client)
     entry_id = call_next(client, dh).json()["id"]  # le médecin appelle le premier
     client.post(f"/queue/{entry_id}/start", headers=dh)
     client.post(f"/queue/{entry_id}/finish", headers=dh)  # il a terminé : la file avance
 
     # Le quatrième n'a plus que 2 patients devant lui : il est prévenu, une fois.
-    assert _count(db, users[3], "queue_soon") == 1    
+    assert _count(db, users[3], "queue_soon") == 1
+    db.refresh(fourth)
+    assert (fourth.patients_before, fourth.predicted_wait_min) == initial
+    notification = db.query(Notification).filter_by(user_id=users[3], type="queue_soon").one()
+    assert "2 patients" in notification.body
+    assert "actualiser" in notification.body
