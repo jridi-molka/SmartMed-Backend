@@ -71,8 +71,6 @@ def doctor_avg_delay(db: Session, doctor: Doctor, avg: float, now: datetime) -> 
         for r in rows
     ]
     return sum(delays) / len(delays) if delays else 0.0
-
-
 def current_elapsed(db: Session, doctor: Doctor, now: datetime) -> float:
     started = db.scalar(
         select(QueueEntry.started_at).where(

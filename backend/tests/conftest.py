@@ -28,7 +28,7 @@ def db_session():
 
 
 @pytest.fixture()
-def client(db_session):
+def client(db_session, monkeypatch):
     _, TestingSessionLocal = db_session
 
     def override_get_db():
@@ -39,6 +39,10 @@ def client(db_session):
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    # Les tâches de fond des notifications doivent écrire dans la base de TEST.
+    monkeypatch.setattr(
+        "app.services.queue_notification_service.SessionLocal", TestingSessionLocal
+    )
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

@@ -13,6 +13,9 @@ from app.services.agenda_service import get_my_doctor
 from app.models.doctor import Doctor
 from app.services import wait_time_service
 
+import math
+from datetime import date, datetime, time
+
 ACTIVE = ("waiting", "called", "in_consultation")
 
 
@@ -24,6 +27,11 @@ def compute_position(entries: list[dict], mine_id: int) -> dict:
     rank = next(i for i, e in enumerate(active) if e["id"] == mine_id)
     return {"position": rank + 1, "patients_before": rank}
 
+def wait_with_appointment(minutes: int, day: date, start: time, now: datetime) -> int:
+    """L'attente ne peut pas finir avant l'heure du rendez-vous."""
+    start_at = datetime.combine(day, start, tzinfo=now.tzinfo)
+    until_start = math.ceil((start_at - now).total_seconds() / 60)
+    return max(minutes, until_start)
 
 def queue_snapshot(db: Session, entry: QueueEntry, store: bool = False) -> dict:
     rows = db.execute(
@@ -45,6 +53,12 @@ def queue_snapshot(db: Session, entry: QueueEntry, store: bool = False) -> dict:
         minutes, method = wait_time_service.estimate_wait(
             db, doctor, pos["patients_before"]
         )
+        now = now_local()
+        my_start = next(r.start_time for r in rows if r.id == entry.id)
+        if pos["patients_before"] == 0:
+            start_at = datetime.combine(entry.date, my_start)
+            minutes = remaining_wait(minutes, start_at, entry.checked_in_at, now)
+        minutes = wait_with_appointment(minutes, entry.date, my_start, now)
     else:
         minutes, method = 0, None
 
@@ -200,3 +214,10 @@ def finish_consultation(db: Session, user: User, entry_id: int) -> dict:
     appt.status = "completed"
     db.commit()
     return item_for(db, entry)
+
+def remaining_wait(minutes: int, start_at: datetime, checked_in_at: datetime,
+                   now: datetime) -> int:
+    """Personne devant : on enlève le temps déjà attendu (5 min au minimum)."""
+    since = max(start_at, checked_in_at)
+    waited = max(0, int((now - since).total_seconds() // 60))
+    return min(minutes, max(5, minutes - waited))
