@@ -4,7 +4,10 @@ from app.core.security import hash_password
 from app.models.doctor import Doctor
 from app.models.user import User, UserRole
 from tests.helpers import patient_header
+from datetime import date, time
 
+from app.models.review import Review
+from tests.helpers_queue import get_user_id, insert_appointment
 
 def make_doctor(db, name, specialty="Généraliste", city="Tunis"):
     """Crée un médecin (compte + fiche) avec le nom, la spécialité et la ville voulus."""
@@ -21,6 +24,7 @@ def make_doctor(db, name, specialty="Généraliste", city="Tunis"):
         specialty=specialty,
         city=city,
         consultation_duration_min=20,
+        is_verified=True,
     )
     db.add(doctor)
     db.commit()
@@ -275,12 +279,24 @@ def test_doctor_only_modifies_own_profile(client, db):
     assert client.get("/doctors/me", headers=hb).json()["bio"] == "bio de B"
 
 
-def test_new_profile_appears_in_public_search(client, db):
+def test_new_profile_appears_in_search_only_after_validation(client, db):
     make_doctor_account(db, "nouveau@mail.com")
     h = login_header(client, "nouveau@mail.com")
-    client.post("/doctors/me", json=PROFILE, headers=h)
-    r = client.get("/doctors", params={"name": "Nouveau"}, headers=patient_header(client))
-    assert r.json()["total"] == 1    
+    doctor_id = client.post("/doctors/me", json=PROFILE, headers=h).json()["id"]
+    patient = patient_header(client)
+
+    # 1. Juste après la création : en attente de validation, donc invisible
+    r = client.get("/doctors", params={"name": "Nouveau"}, headers=patient)
+    assert r.json()["total"] == 0
+
+    # 2. L'admin valide le médecin (fait ici directement en base)
+    doctor = db.get(Doctor, doctor_id)
+    doctor.is_verified = True
+    db.commit()
+
+    # 3. Maintenant, il apparaît dans la recherche
+    r = client.get("/doctors", params={"name": "Nouveau"}, headers=patient)
+    assert r.json()["total"] == 1  
 
 
 
@@ -403,3 +419,41 @@ def test_public_schedule_unknown_doctor_and_no_token(client, doctors):
     h = patient_header(client)
     assert client.get("/doctors/9999/schedule", headers=h).status_code == 404
     assert client.get(f"/doctors/{doctors[0].id}/schedule").status_code in (401, 403)    
+
+
+# ---------- Note minimale et tri par note (Sprint 4) ----------
+
+def add_reviews(client, db, doctor, ratings):
+    """Ajoute un avis par note, chacun sur un rendez-vous terminé."""
+    patient_id = get_user_id(client, patient_header(client))
+    for i, rating in enumerate(ratings):
+        appt = insert_appointment(db, patient_id, doctor.id, time(9 + i, 0),
+                                  day=date(2026, 12, 1), status="completed")
+        db.add(Review(patient_id=patient_id, doctor_id=doctor.id,
+                      appointment_id=appt.id, rating=rating))
+    db.commit()
+
+
+@pytest.fixture
+def rated_doctors(client, db, doctors):
+    """Karim 5, Salma 4, Salah 3, Amira sans avis."""
+    salma, salah, karim, _ = doctors
+    add_reviews(client, db, salma, [4, 4])
+    add_reviews(client, db, salah, [3])
+    add_reviews(client, db, karim, [5])
+
+
+def test_sort_by_rating_puts_unrated_last(client, rated_doctors):
+    r = search(client, sort="rating")
+    assert names(r) == ["Dr Karim", "Dr Salma", "Dr Salah", "Dr Amira"]
+
+
+def test_min_rating(client, rated_doctors):
+    r = search(client, min_rating=4)
+    assert names(r) == ["Dr Karim", "Dr Salma"]
+    assert r.json()["total"] == 2
+
+
+def test_min_rating_out_of_range(client, doctors):
+    assert search(client, min_rating=0).status_code == 422
+    assert search(client, min_rating=6).status_code == 422

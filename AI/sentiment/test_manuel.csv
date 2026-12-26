@@ -1,0 +1,31 @@
+comment,sentiment
+"Le docteur a pris le temps de tout m'expliquer, je suis rassurée.",positive
+"Super médecin, mon fils n'avait plus peur à la fin.",positive
+"Franchement top, je reviendrai sans hésiter.",positive
+"Diagnostic juste dès la première visite, merci beaucoup.",positive
+"Très gentille avec les personnes âgées, ma mère est ravie.",positive
+"Rendez-vous à l'heure pile, c'est rare !",positive
+"Bonne prise en charge, rien à redire.",positive
+"Tres bon docteur, il ecoute bien ses patients.",positive
+"Je recommande à toute ma famille.",positive
+"Excellent suivi après l'opération.",positive
+"J'ai attendu deux heures dans la salle, c'est inacceptable.",negative
+"Il ne m'a même pas regardée, consultation bâclée en cinq minutes.",negative
+"Trop cher pour ce que c'est.",negative
+"La secrétaire était désagréable au téléphone.",negative
+"Je ne recommande pas du tout ce cabinet.",negative
+"Mauvais diagnostic, j'ai dû voir un autre médecin.",negative
+"Aucune explication sur le traitement, je suis repartie perdue.",negative
+"Retard énorme et aucune excuse.",negative
+"Cabinet sale et mal organisé.",negative
+"Pas satisfait, je ne reviendrai pas.",negative
+"Consultation normale, ni bien ni mal.",neutral
+"Le médecin est compétent mais l'attente est longue.",neutral
+"Correct dans l'ensemble.",neutral
+"Accueil moyen, consultation rapide.",neutral
+"Bien mais un peu cher.",neutral
+"Rien de particulier à signaler.",neutral
+"Bon médecin, cabinet difficile à trouver.",neutral
+"Ça va, sans plus.",neutral
+"Explications claires mais beaucoup de retard.",neutral
+"Prix raisonnable, accueil un peu froid.",neutral
