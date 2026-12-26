@@ -53,8 +53,12 @@ def queue_snapshot(db: Session, entry: QueueEntry, store: bool = False) -> dict:
         minutes, method = wait_time_service.estimate_wait(
             db, doctor, pos["patients_before"]
         )
+        now = now_local()
         my_start = next(r.start_time for r in rows if r.id == entry.id)
-        minutes = wait_with_appointment(minutes, entry.date, my_start, now_local())
+        if pos["patients_before"] == 0:
+            start_at = datetime.combine(entry.date, my_start)
+            minutes = remaining_wait(minutes, start_at, entry.checked_in_at, now)
+        minutes = wait_with_appointment(minutes, entry.date, my_start, now)
     else:
         minutes, method = 0, None
 
@@ -210,3 +214,10 @@ def finish_consultation(db: Session, user: User, entry_id: int) -> dict:
     appt.status = "completed"
     db.commit()
     return item_for(db, entry)
+
+def remaining_wait(minutes: int, start_at: datetime, checked_in_at: datetime,
+                   now: datetime) -> int:
+    """Personne devant : on enlève le temps déjà attendu (5 min au minimum)."""
+    since = max(start_at, checked_in_at)
+    waited = max(0, int((now - since).total_seconds() // 60))
+    return min(minutes, max(5, minutes - waited))

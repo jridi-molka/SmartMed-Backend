@@ -73,7 +73,8 @@ def list_my_appointments(db: Session, patient: User, when: str) -> list[dict]:
     def start_dt(a):
         return datetime.combine(a.date, a.start_time)
 
-    upcoming = [a for a in rows if a.status == "booked" and start_dt(a) > now]
+       # Un rendez-vous d'aujourd'hui reste « à venir » tant qu'il est confirmé
+    upcoming = [a for a in rows if a.status == "booked" and a.date >= now.date()]
     past = [a for a in rows if a not in upcoming]
 
     if when == "upcoming":
