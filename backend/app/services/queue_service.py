@@ -13,6 +13,9 @@ from app.services.agenda_service import get_my_doctor
 from app.models.doctor import Doctor
 from app.services import wait_time_service
 
+import math
+from datetime import date, datetime, time
+
 ACTIVE = ("waiting", "called", "in_consultation")
 
 
@@ -24,6 +27,11 @@ def compute_position(entries: list[dict], mine_id: int) -> dict:
     rank = next(i for i, e in enumerate(active) if e["id"] == mine_id)
     return {"position": rank + 1, "patients_before": rank}
 
+def wait_with_appointment(minutes: int, day: date, start: time, now: datetime) -> int:
+    """L'attente ne peut pas finir avant l'heure du rendez-vous."""
+    start_at = datetime.combine(day, start, tzinfo=now.tzinfo)
+    until_start = math.ceil((start_at - now).total_seconds() / 60)
+    return max(minutes, until_start)
 
 def queue_snapshot(db: Session, entry: QueueEntry, store: bool = False) -> dict:
     rows = db.execute(
@@ -45,6 +53,8 @@ def queue_snapshot(db: Session, entry: QueueEntry, store: bool = False) -> dict:
         minutes, method = wait_time_service.estimate_wait(
             db, doctor, pos["patients_before"]
         )
+        my_start = next(r.start_time for r in rows if r.id == entry.id)
+        minutes = wait_with_appointment(minutes, entry.date, my_start, now_local())
     else:
         minutes, method = 0, None
 
