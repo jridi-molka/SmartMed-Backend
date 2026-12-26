@@ -42,13 +42,31 @@ def round_to_5(minutes: float) -> int:
     return int((minutes + 2.5) // 5 * 5)
 
 
+def wait_features(db: Session, doctor: Doctor, patients_before: int, now: datetime):
+    """Variables disponibles à l’instant du pointage, y compris en relecture."""
+    avg = measured_avg_duration(db, doctor, now.date(), before=now) or doctor.consultation_duration_min
+    return {
+        "patients_before": patients_before,
+        "avg_consultation_min": avg,
+        "hour_of_day": now.hour,
+        "day_of_week": now.weekday(),
+        "doctor_avg_delay_min": doctor_avg_delay(db, doctor, avg, now),
+    }
+
+
+def formula_minutes(db, doctor, now, patients_before, avg):
+    spent = min(current_elapsed(db, doctor, now), avg) if patients_before >= 1 else 0.0
+    return round_to_5(max(0.0, patients_before * avg - spent))
+
+
 def measured_avg_duration(db: Session, doctor: Doctor, today, *, before=None) -> float | None:
+    before = before or now_local()
     rows = db.execute(
         select(QueueEntry.started_at, QueueEntry.ended_at).where(
             QueueEntry.doctor_id == doctor.id,
             QueueEntry.date == today,
             QueueEntry.status == "done",
-            QueueEntry.ended_at <= before if before is not None else True,
+            QueueEntry.ended_at <= before,
         )
     ).all()
     durations = [(r.ended_at - r.started_at).total_seconds() / 60
@@ -92,31 +110,25 @@ def current_elapsed(db: Session, doctor: Doctor, now: datetime) -> float:
     return max(0.0, (now - started).total_seconds() / 60)
 
 
-def wait_features(db: Session, doctor: Doctor, patients_before: int, now: datetime):
-    """Variables disponibles à l’instant du pointage, y compris en relecture."""
-    avg = measured_avg_duration(db, doctor, now.date(), before=now) or doctor.consultation_duration_min
-    return {
-        "patients_before": patients_before,
-        "avg_consultation_min": avg,
-        "hour_of_day": now.hour,
-        "day_of_week": now.weekday(),
-        "doctor_avg_delay_min": doctor_avg_delay(db, doctor, avg, now),
-    }
-
-
-def formula_minutes(db, doctor, now, patients_before, avg):
-    spent = min(current_elapsed(db, doctor, now), avg) if patients_before >= 1 else 0.0
-    return round_to_5(max(0.0, patients_before * avg - spent))
-
-
 def estimate_wait(db: Session, doctor: Doctor, patients_before: int,
                   now: datetime | None = None) -> tuple[int, str]:
     now = now or now_local()
-    features = wait_features(db, doctor, patients_before, now)
+    avg = measured_avg_duration(db, doctor, now.date()) or doctor.consultation_duration_min
+    delay = doctor_avg_delay(db, doctor, avg, now)
+
+    spent = min(current_elapsed(db, doctor, now), avg) if patients_before >= 1 else 0.0
+    baseline = max(0.0, patients_before * avg - spent)
+
     try:
-        minutes = call_model(**features)
+        minutes = call_model(
+            patients_before=patients_before,
+            avg_consultation_min=avg,
+            hour_of_day=now.hour,
+            day_of_week=now.weekday(),
+            doctor_avg_delay_min=delay,
+        )
         if not (0 <= minutes <= MAX_WAIT_MIN):
             raise ValueError("prediction out of range")
         return round_to_5(minutes), "model"
     except Exception:
-        return formula_minutes(db, doctor, now, patients_before, features["avg_consultation_min"]), "formula"
+        return round_to_5(baseline), "formula"

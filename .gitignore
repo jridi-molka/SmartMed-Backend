@@ -24,6 +24,9 @@ htmlcov/
 # IA : modèles entraînés et notebooks (à adapter avec le dev IA)
 *.pkl
 *.joblib
+AI/data/local/
+AI/models/wait_v2.active
+AI/models/*.tmp
 *.h5
 *.pt
 .ipynb_checkpoints/
@@ -33,8 +36,3 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
-
-# B5 : mesures locales et choix de déploiement
-AI/data/local/
-AI/models/wait_v2.active
-AI/models/*.tmp
