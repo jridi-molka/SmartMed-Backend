@@ -5,7 +5,7 @@ from app.api.routes import auth, users, slots, appointments, queue, doctors
 from app.api.routes import agenda
 from app.api.routes import reviews
 from app.api.routes import recommendations
-
+from app.api.routes import notifications
 
 app = FastAPI(title="SmartMed API")
 
@@ -25,6 +25,7 @@ app.include_router(queue.router)
 app.include_router(doctors.router)
 app.include_router(reviews.router)
 app.include_router(recommendations.router)
+app.include_router(notifications.router)
 
 @app.get("/")
 def accueil():
