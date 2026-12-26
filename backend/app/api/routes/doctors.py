@@ -28,13 +28,14 @@ def read_doctors(
     specialty: str | None = None,
     city: str | None = None,
     name: str | None = None,
-    sort: Literal["name", "-name"] = "name",
+    sort: Literal["name", "-name", "rating"] = "name",
+    min_rating: float | None = Query(None, ge=1, le=5),
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=50),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    return doctor_service.search_doctors(db, specialty, city, name, sort, skip, limit)
+    return doctor_service.search_doctors(db, specialty, city, name, sort, skip, limit, min_rating=min_rating)
 
 
 
