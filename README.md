@@ -109,3 +109,10 @@ Ce sprint n'a pas modifié la structure de la base : les tables `doctors` et `do
 - Une branche par fonctionnalité : `feature/backend-...`
 - Une Pull Request par fonctionnalité, avec tests.
 - Aucun secret dans Git.
+## Désactivation d’un médecin (US31)
+
+Avant confirmation, l’administrateur voit le nombre de rendez-vous encore
+réservés dont l’heure de début est future (heure de Tunis), au dernier
+chargement de la liste. La désactivation bloque l’accès au compte et conserve
+les rendez-vous. Le cabinet peut ainsi prévenir les patients et organiser
+un report sans annulation automatique.
