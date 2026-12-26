@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
@@ -6,6 +6,16 @@ from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.schemas.admin import AdminUserListOut, AdminUserOut, AdminUserUpdate
 from app.services import admin_service
+from app.schemas.admin import (
+    AdminDoctorCreate,
+    AdminDoctorListOut,
+    AdminDoctorOut,
+    AdminDoctorUpdate,
+    AdminUserListOut,
+    AdminUserOut,
+    AdminUserUpdate,
+)
+
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -32,3 +42,37 @@ def update_user(
     admin: User = Depends(require_role("admin")),
 ):
     return admin_service.set_active(db, admin, user_id, data.is_active)
+
+
+
+@router.post(
+    "/doctors", response_model=AdminDoctorOut, status_code=status.HTTP_201_CREATED
+)
+def create_doctor(
+    data: AdminDoctorCreate,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_role("admin")),
+):
+    return admin_service.create_doctor(db, data)
+
+
+@router.get("/doctors", response_model=AdminDoctorListOut)
+def list_doctors(
+    verified: bool | None = None,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_role("admin")),
+):
+    items, total = admin_service.list_doctors(db, verified, skip, limit)
+    return {"items": items, "total": total}
+
+
+@router.patch("/doctors/{doctor_id}", response_model=AdminDoctorOut)
+def update_doctor(
+    doctor_id: int,
+    data: AdminDoctorUpdate,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_role("admin")),
+):
+    return admin_service.set_verified(db, doctor_id, data.is_verified)
