@@ -3,35 +3,83 @@
 API REST (FastAPI + PostgreSQL) et modules d'intelligence artificielle
 de l'application SmartMed.
 
-## Prérequis
+## Démarrage Docker local (US35)
 
-- Python (Python 3.11.5)
-- PostgreSQL installé et démarré
+Depuis la racine du dépôt, avec Docker Desktop démarré en mode Linux et Python 3.11,
+libérer le port 8000 ou choisir un autre API_PORT dans le fichier racine.
 
-## Installation
-
-```bash
-git clone <URL-DU-DEPOT>
-cd <NOM-DU-DOSSIER>
-python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
+```powershell
+python docker/init_env.py
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
 ```
 
-## Configuration
+Exécuter la première commande une seule fois. Elle génère trois secrets indépendants
+dans le fichier local `.env` à partir de `.env.example` et refuse de le remplacer.
+Conserver ces valeurs pour les prochains démarrages. Le rôle PostgreSQL est créé
+lors de la première initialisation du volume. Modifier le fichier seul ne change
+pas le mot de passe enregistré dans PostgreSQL.
 
-Copiez `.env.example` en `.env`, puis remplissez les valeurs
-(base de données, clé secrète JWT). **Ne commitez jamais `.env`.**
+Quand les deux services sont prêts, ouvrir [Swagger](http://127.0.0.1:8000/docs).
+En cas d’échec, consulter `docker compose logs --tail=60 backend db`.
+Pour arrêter les services en conservant le volume, utiliser `docker compose down`.
+Le volume `smartmed_data` est indépendant du PostgreSQL installé sur le PC.
+Les comptes et les consultations de la base locale ne sont pas copiés.
 
-## Lancer l'API
+Le backend lance Alembic avant Uvicorn. L’image contient les sources IA et le
+CSV des médecins. Sans modèles entraînés, les estimations et les avis utilisent
+les mécanismes de secours. Le service ne crée aucun compte automatiquement.
 
-```bash
+Pour créer le premier administrateur, définir ADMIN_EMAIL et ADMIN_PASSWORD
+dans la session PowerShell puis exécuter la commande ci-dessous une seule fois.
+Utiliser une adresse dédiée, car le script existant peut promouvoir un compte existant.
+
+```powershell
+docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD backend python -m app.db.create_admin
+```
+
+## Développement local sans Docker
+
+Depuis la racine du dépôt, avec Python 3.11 et PostgreSQL démarré, créer
+deux bases distinctes, `smartmed` et `smartmed_test`. Conserver un éventuel
+`backend/.env` existant. Le fichier à la racine est réservé à Compose.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 cd backend
-uvicorn app.main:app --reload
+python -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-- Swagger : http://localhost:8000/docs
-- Pour tester depuis un téléphone : ajouter `--host 0.0.0.0`
+Renseigner les deux URL dans `backend/.env` et y coller la valeur générée
+pour SECRET_KEY. Les tests recréent les tables de la base de test.
+
+```powershell
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload
+```
+
+## Flutter Web et sécurité
+
+Dans le dépôt frontend, depuis `frontend/`, utiliser
+`flutter run -d chrome --web-port 53923`. Pour un autre port, ajouter son
+origine exacte à CORS_ORIGINS dans le fichier de l’environnement choisi, puis
+redémarrer le backend. Séparer les origines par des virgules, sans chemin.
+
+- [x] Routes admin protégées par le rôle admin. Compte désactivé refusé à la connexion et lors du contrôle du jeton.
+- [x] Origines explicites, en-têtes Authorization et Content-Type, aucune origine générique.
+- [x] SlowAPI limite les tentatives de connexion à 10 par minute et par IP, succès compris. La suivante reçoit HTTP 429. Compteur en mémoire, prévu pour un seul processus sans proxy.
+- [x] Clé JWT de 32 caractères minimum. Fichiers locaux et clés Firebase exclus de Git. Conserver les futurs identifiants Firebase hors du dépôt.
+- [x] PostgreSQL sans port publié, rôle applicatif distinct du superutilisateur, API non-root sur la boucle locale.
+- [x] Avis liés aux consultations terminées, nom patient abrégé, rayon et pagination des recherches plafonnés à 50 km et 50 résultats.
+- [ ] Historique Git : un ancien fichier de configuration figure dans le commit `47580f6`. Les valeurs locales contrôlées ont changé. Vérifier la révocation dans tout autre environnement et coordonner avec l’équipe un éventuel nettoyage de l’historique.
+- [ ] Vérifier sur Docker Desktop le démarrage à froid, Swagger, puis la persistance après arrêt et redémarrage.
+
+Tests depuis `backend/` avec la base de test dédiée :
+`python -m pytest tests/test_security.py tests/test_auth.py tests/test_account_disabled.py -q`.
 
 ## Structure
 
