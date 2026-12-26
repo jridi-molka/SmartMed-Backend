@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
@@ -9,6 +9,7 @@ from app.schemas.queue import CheckInIn, QueueStatusOut
 from app.services import queue_service
 
 from app.schemas.queue import QueueEntryOut
+from app.services.queue_notification_service import check_queue_notifications 
 
 router = APIRouter(prefix="/queue", tags=["queue"])
 
@@ -17,10 +18,13 @@ router = APIRouter(prefix="/queue", tags=["queue"])
              status_code=status.HTTP_201_CREATED)
 def check_in(
     data: CheckInIn,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     patient: User = Depends(require_role("patient")),
 ):
-    return queue_service.check_in(db, patient, data.appointment_id)
+    result = queue_service.check_in(db, patient, data.appointment_id)
+    background_tasks.add_task(check_queue_notifications, result["queue_entry_id"])
+    return result
 
 
 @router.get("/me", response_model=QueueStatusOut)
@@ -40,10 +44,13 @@ def doctor_queue(
 
 @router.post("/call-next", response_model=QueueEntryOut)
 def call_next(
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     doctor_user: User = Depends(require_role("doctor")),
 ):
-    return queue_service.call_next(db, doctor_user)
+    result = queue_service.call_next(db, doctor_user)
+    background_tasks.add_task(check_queue_notifications, result["id"])
+    return result
 
 
 @router.post("/{entry_id}/start", response_model=QueueEntryOut)
@@ -57,8 +64,11 @@ def start(
 
 @router.post("/{entry_id}/finish", response_model=QueueEntryOut)
 def finish(
+    background_tasks: BackgroundTasks,
     entry_id: int,
     db: Session = Depends(get_db),
     doctor_user: User = Depends(require_role("doctor")),
 ):
-    return queue_service.finish_consultation(db, doctor_user, entry_id)
+    result = queue_service.finish_consultation(db, doctor_user, entry_id)
+    background_tasks.add_task(check_queue_notifications, result["id"])
+    return result

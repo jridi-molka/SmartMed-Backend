@@ -32,6 +32,11 @@ def _rating_of(db: Session, doctor_id: int) -> tuple[float | None, int]:
         .where(Review.doctor_id == doctor_id, Review.hidden.is_(False))
     ).one()
     return avg, count
+
+def _visible_only(query):
+    """Garde seulement les médecins validés dont le compte est actif."""
+    return query.where(Doctor.is_verified.is_(True), User.is_active.is_(True))
+
 def _to_out(doctor: Doctor, name: str, avg_rating=None, reviews_count=0) -> DoctorOut:
     """Transforme une fiche médecin + son nom en réponse API."""
     return DoctorOut(
@@ -58,14 +63,15 @@ def search_doctors(
     sort: str = "name",
     skip: int = 0,
     limit: int = 20,
+    min_rating: float | None = None,
 ) -> DoctorListOut:
-    # Le nom du médecin est dans la table users : on relie les deux tables.
     ratings = _ratings_subquery()
     query = (
-    select(Doctor, User.name, ratings.c.avg_rating, ratings.c.reviews_count)
-    .join(User, Doctor.user_id == User.id)
-    .outerjoin(ratings, ratings.c.doctor_id == Doctor.id)
-)
+        select(Doctor, User.name, ratings.c.avg_rating, ratings.c.reviews_count)
+        .join(User, Doctor.user_id == User.id)
+        .outerjoin(ratings, ratings.c.doctor_id == Doctor.id)
+    )
+    query = _visible_only(query)
 
     # Chaque filtre n'est ajouté que s'il est fourni.
     if specialty:
@@ -74,14 +80,28 @@ def search_doctors(
         query = query.where(func.lower(Doctor.city) == city.lower())
     if name:
         query = query.where(User.name.ilike(f"%{name}%"))
+    if min_rating is not None:
+        # Arrondi comme à l'écran : un médecin affiché « 4,0 » passe le filtre 4
+        query = query.where(func.round(ratings.c.avg_rating, 1) >= min_rating)
 
     # Nombre total de résultats, avant la pagination.
     total = db.scalar(select(func.count()).select_from(query.subquery()))
 
-    order = User.name.desc() if sort == "-name" else User.name.asc()
-    rows = db.execute(query.order_by(order).offset(skip).limit(limit)).all()
-    return DoctorListOut(items=[_to_out(d, n, a, c) for d, n, a, c in rows], total=total)
+    if sort == "rating":
+        order = [
+            ratings.c.avg_rating.desc().nulls_last(),
+            ratings.c.reviews_count.desc().nulls_last(),
+            User.name.asc(),
+        ]
+    elif sort == "-name":
+        order = [User.name.desc()]
+    else:
+        order = [User.name.asc()]
 
+    rows = db.execute(
+        query.order_by(*order, Doctor.id).offset(skip).limit(limit)
+    ).all()
+    return DoctorListOut(items=[_to_out(d, n, a, c) for d, n, a, c in rows], total=total)
 
 def list_specialties(db: Session) -> list[str]:
     """Liste des spécialités présentes en base, sans doublon, triée."""
@@ -211,6 +231,7 @@ def nearby_doctors(
         .where(Doctor.latitude.between(lat - dlat, lat + dlat))
         .where(Doctor.longitude.between(lon - dlon, lon + dlon))
     )
+    query = _visible_only(query)
     if specialty:
         query = query.where(func.lower(Doctor.specialty) == specialty.lower())
 
