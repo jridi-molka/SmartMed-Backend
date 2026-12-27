@@ -55,11 +55,14 @@ def call_next(
 
 @router.post("/{entry_id}/start", response_model=QueueEntryOut)
 def start(
+    background_tasks: BackgroundTasks,
     entry_id: int,
     db: Session = Depends(get_db),
     doctor_user: User = Depends(require_role("doctor")),
 ):
-    return queue_service.start_consultation(db, doctor_user, entry_id)
+    result = queue_service.start_consultation(db, doctor_user, entry_id)
+    background_tasks.add_task(check_queue_notifications, entry_id)
+    return result
 
 
 @router.post("/{entry_id}/finish", response_model=QueueEntryOut)
