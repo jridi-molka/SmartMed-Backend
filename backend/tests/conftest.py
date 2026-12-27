@@ -38,6 +38,8 @@ def client(db_session, monkeypatch):
         finally:
             db.close()
 
+    # Une fenêtre indépendante par test, avec le vrai limiteur actif.
+    app.state.limiter.reset()
     app.dependency_overrides[get_db] = override_get_db
     # Les tâches de fond des notifications doivent écrire dans la base de TEST.
     monkeypatch.setattr(

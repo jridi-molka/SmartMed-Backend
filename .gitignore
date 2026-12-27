@@ -33,3 +33,11 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+# Clés privées et comptes de service (Firebase)
+*.pem
+*.key
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
+firebase_credentials.json
+secrets/
