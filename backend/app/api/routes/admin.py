@@ -16,6 +16,10 @@ from app.schemas.admin import (
     AdminUserListOut,
     AdminUserOut,
     AdminUserUpdate,
+    AdminReviewListOut,
+    AdminReviewOut,
+    AdminReviewUpdate,
+
 )
 
 
@@ -80,6 +84,27 @@ def update_doctor(
     return admin_service.set_verified(db, doctor_id, data.is_verified)
 
 
+@router.get("/reviews", response_model=AdminReviewListOut)
+def list_reviews(
+    hidden: bool | None = None,
+    sentiment: str | None = Query(default=None, max_length=20),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_role("admin")),
+):
+    items, total = admin_service.list_reviews(db, hidden, sentiment, skip, limit)
+    return {"items": items, "total": total}
+
+
+@router.patch("/reviews/{review_id}", response_model=AdminReviewOut)
+def update_review(
+    review_id: int,
+    data: AdminReviewUpdate,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_role("admin")),
+):
+    return admin_service.set_review_hidden(db, review_id, data.hidden, data.reason)
 @router.get("/stats", response_model=AdminStatsOut)
 def get_admin_stats(
     date_from: date = Query(..., alias="from"),
