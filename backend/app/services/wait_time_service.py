@@ -1,6 +1,7 @@
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from statistics import mean, median
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -76,6 +77,18 @@ def measured_avg_duration(db: Session, doctor: Doctor, today, *, before=None) ->
     return sum(durations) / len(durations)
 
 
+def robust_delay_mean(delays: list[float]) -> float:
+    """Limit extreme residuals without dropping consultations from the history."""
+    if len(delays) < 3:
+        return mean(delays) if delays else 0.0
+    center = median(delays)
+    mad = median(abs(value - center) for value in delays)
+    # Three scaled median absolute deviations, at least one 5-minute step.
+    radius = max(5.0, 3 * 1.4826 * mad)
+    low, high = center - radius, center + radius
+    return mean(min(high, max(low, value)) for value in delays)
+
+
 def doctor_avg_delay(db: Session, doctor: Doctor, avg: float, now: datetime) -> float:
     since = now.date() - timedelta(days=DELAY_WINDOW_DAYS)
     rows = db.execute(
@@ -91,7 +104,7 @@ def doctor_avg_delay(db: Session, doctor: Doctor, avg: float, now: datetime) -> 
         (r.started_at - r.checked_in_at).total_seconds() / 60 - r.patients_before * avg
         for r in rows
     ]
-    return sum(delays) / len(delays) if delays else 0.0
+    return robust_delay_mean(delays)
 
 
 def current_elapsed(db: Session, doctor: Doctor, now: datetime) -> float:

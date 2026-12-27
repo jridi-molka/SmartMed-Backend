@@ -593,3 +593,33 @@ réelle strictement inférieure à v1, le script crée le marqueur local
 `AI/models/wait_v2.active`. Redémarrer l’API pour relire MODEL_PATH.
 Pour revenir à v1, retirer uniquement ce marqueur et redémarrer.
 La sélection locale ne modifie pas une image Docker déjà construite.
+
+### B5 — Mesure sur le cabinet de démonstration du 27 décembre 2026
+
+| Méthode | MAE initiale (min) | MAE avec retard robuste (min) |
+|---|---:|---:|
+| Formule | 1,01 | 1,01 |
+| wait_v1 | 14,49 | 9,49 |
+| wait_v2 | 11,99 | 9,49 |
+
+Les six consultations terminées ont fourni trois exemples pour compléter
+les 3 950 simulations et deux pour le test chronologique. La sixième,
+encore en attente à la coupure, ne participe à aucun des deux lots.
+V1 reste active car V2 ne fait pas strictement mieux après correction.
+La formule obtient la plus petite erreur sur ces deux exemples. Les durées
+accélérées et les interruptions de la démo limitent la portée des chiffres.
+Une nouvelle série indépendante devra confirmer ces résultats.
+
+Le service et l’export utilisent la même fonction. Sur 30 jours, chaque
+écart correspond à l’attente observée moins le nombre de patients devant
+soi multiplié par la durée moyenne. Avec moins de trois valeurs, on garde
+la moyenne simple (zéro sans historique). Sinon, avant de calculer la
+moyenne, on borne les écarts autour de leur médiane avec une marge de
+max(5 min, 3 × 1,4826 × MAD). MAD désigne la médiane des écarts absolus
+à la médiane. Le minimum de cinq minutes correspond au pas d’affichage.
+Cette règle limite aussi les avances extrêmes. Les temps réels restent
+intacts en base et dans les cibles du modèle.
+
+En rejouant la file à 03 h 46 puis 03 h 48 avec un patient devant,
+le retard estimé passe de 4,19 à 5,66 min au lieu de 9,42 à 38,33 min.
+La prédiction V1 arrondie reste à 20 min dans ce scénario.

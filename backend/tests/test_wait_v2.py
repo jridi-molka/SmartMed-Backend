@@ -67,3 +67,16 @@ def test_missing_model_does_not_count_as_ml(monkeypatch):
     with pytest.raises(RuntimeError):
         predict.predict_wait_time_ml(2, 20, 9, 1, 0, strict=True)
     assert wait.round_to_5(18) == 20
+
+@pytest.mark.parametrize("values, expected", [
+    ([], 0), ([10], 10), ([2, 10], 6), ([1, 3, 5, 7], 4),
+    ([5, 5, 5, 165], 6.25), ([5, 5, 5, -165], 3.75),
+])
+def test_robust_delay_mean(values, expected):
+    assert wait.robust_delay_mean(values) == pytest.approx(expected)
+
+
+def test_extreme_delay_has_bounded_influence():
+    history = [2.22, 23.35, 3.19, 1.5]
+    assert wait.robust_delay_mean(history + [161]) < 10
+    assert wait.robust_delay_mean(history + [161]) == wait.robust_delay_mean(history + [900])
