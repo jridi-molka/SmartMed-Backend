@@ -532,3 +532,94 @@ simulant une panne du score.
   logistique), puis entraîner un modèle de classement (*learning to rank*), évalué par
   le taux de réservation. Grâce au pont, ce changement ne touche pas le reste de
   l'application : le score deviendrait le plan B.
+
+## 15. Sprint 4 — Réentraînement du temps d’attente (B5)
+
+### Décision du 27 décembre 2026
+
+Sur la base locale du cabinet de démonstration, les deux entrées de file sont
+encore en attente. Les rendez-vous du seed ne possèdent pas les horodatages
+d’un passage réel. **0 consultation exploitable, 0 paire réelle réservée au test.**
+Le candidat Random Forest v2 a été entraîné avec 3 950 lignes simulées et
+aucune ligne réelle. Le modèle v1 reste actif en l’absence de preuve de gain.
+
+| Méthode | MAE sur les mêmes arrivées réelles (minutes) |
+| --- | --- |
+| Formule de la file | Indisponible |
+| v1 (wait_model.joblib) | Indisponible |
+| v2 (wait_v2.joblib) | Indisponible |
+
+Ces résultats décrivent le relevé initial. **Indisponible ne vaut pas zéro.**
+Après collecte, consigner ici le nombre d’arrivées et les trois valeurs produites
+par le script. Les scores simulés du sprint 2 restent séparés.
+
+### Reproduire avec le Python du backend
+
+Depuis la racine du dépôt, utiliser le fichier de configuration local du backend
+et une base migrée. Pour reconstruire v1 uniquement si son fichier manque :
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+cd backend
+python -m pip install -r requirements.txt
+if (!(Test-Path ..\AI\models\wait_model.joblib)) { python ..\AI\waiting_time\train_model.py }
+python ..\AI\waiting_time\train_v2.py
+```
+
+Le dossier existant `AI/waiting_time/` correspond à `AI/wait_time/` dans le guide.
+Le script appelle directement `export_real.py`. Le CSV local
+`AI/data/local/waiting_real.csv` ne contient ni identifiants, ni dates exactes,
+ni commentaires. Les modèles et ce CSV restent hors Git. Le champ `source`
+vaut `real` ou `simulated` dans les données d’apprentissage.
+
+1. Un patient pointe, le médecin démarre puis termine la consultation.
+   La cible est le délai entre le pointage et le début, en minutes. Seules les
+   consultations terminées avec prédiction et rang enregistrés sont retenues.
+2. Les calculs du backend reconstruisent la durée habituelle, le retard et le
+   temps déjà écoulé au pointage. La durée déclarée actuelle sert de secours
+   si moins de trois consultations du jour étaient terminées. Une modification
+   ultérieure de cette durée ou de l’horaire peut donc influencer la relecture.
+3. Les 20 % d’arrivées réelles les plus récentes, arrondis au supérieur et
+   regroupés en cas d’égalité, sont réservés au test. Seules les consultations
+   terminées avant cette coupure complètent les données simulées du sprint 3.
+4. La comparaison applique les arrondis de production et le plancher du RDV
+   aux trois méthodes. La page B4 rapporte les prédictions enregistrées lors du
+   pointage. B5 compare les deux versions hors ligne sur la période de test.
+   Un petit échantillon de démonstration ne permet pas de généraliser les scores.
+
+Pour autoriser une bascule locale, relancer avec
+`python ..\AI\waiting_time\train_v2.py --deploy`. Uniquement en cas de MAE
+réelle strictement inférieure à v1, le script crée le marqueur local
+`AI/models/wait_v2.active`. Redémarrer l’API pour relire MODEL_PATH.
+Pour revenir à v1, retirer uniquement ce marqueur et redémarrer.
+La sélection locale ne modifie pas une image Docker déjà construite.
+
+### B5 — Mesure sur le cabinet de démonstration du 27 décembre 2026
+
+| Méthode | MAE initiale (min) | MAE avec retard robuste (min) |
+|---|---:|---:|
+| Formule | 1,01 | 1,01 |
+| wait_v1 | 14,49 | 9,49 |
+| wait_v2 | 11,99 | 9,49 |
+
+Les six consultations terminées ont fourni trois exemples pour compléter
+les 3 950 simulations et deux pour le test chronologique. La sixième,
+encore en attente à la coupure, ne participe à aucun des deux lots.
+V1 reste active car V2 ne fait pas strictement mieux après correction.
+La formule obtient la plus petite erreur sur ces deux exemples. Les durées
+accélérées et les interruptions de la démo limitent la portée des chiffres.
+Une nouvelle série indépendante devra confirmer ces résultats.
+
+Le service et l’export utilisent la même fonction. Sur 30 jours, chaque
+écart correspond à l’attente observée moins le nombre de patients devant
+soi multiplié par la durée moyenne. Avec moins de trois valeurs, on garde
+la moyenne simple (zéro sans historique). Sinon, avant de calculer la
+moyenne, on borne les écarts autour de leur médiane avec une marge de
+max(5 min, 3 × 1,4826 × MAD). MAD désigne la médiane des écarts absolus
+à la médiane. Le minimum de cinq minutes correspond au pas d’affichage.
+Cette règle limite aussi les avances extrêmes. Les temps réels restent
+intacts en base et dans les cibles du modèle.
+
+En rejouant la file à 03 h 46 puis 03 h 48 avec un patient devant,
+le retard estimé passe de 4,19 à 5,66 min au lieu de 9,42 à 38,33 min.
+La prédiction V1 arrondie reste à 20 min dans ce scénario.

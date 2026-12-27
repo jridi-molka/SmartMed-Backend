@@ -1,6 +1,7 @@
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from statistics import mean, median
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,7 +15,7 @@ if str(AI_DIR) not in sys.path:
     sys.path.append(str(AI_DIR))
 
 # Le cerveau du modèle d'attente (créé par AI/waiting_time/train_model.py)
-WAIT_MODEL_PATH = AI_DIR / "models" / "wait_model.joblib"
+from waiting_time.predict import MODEL_PATH as WAIT_MODEL_PATH
 
 MIN_DONE_FOR_MEASURE = 3
 DELAY_WINDOW_DAYS = 30
@@ -34,6 +35,7 @@ def call_model(patients_before, avg_consultation_min, hour_of_day,
         hour_of_day=hour_of_day,
         day_of_week=day_of_week,
         doctor_avg_delay_min=doctor_avg_delay_min,
+        strict=True,
     )
 
 
@@ -41,12 +43,31 @@ def round_to_5(minutes: float) -> int:
     return int((minutes + 2.5) // 5 * 5)
 
 
-def measured_avg_duration(db: Session, doctor: Doctor, today) -> float | None:
+def wait_features(db: Session, doctor: Doctor, patients_before: int, now: datetime):
+    """Variables disponibles à l’instant du pointage, y compris en relecture."""
+    avg = measured_avg_duration(db, doctor, now.date(), before=now) or doctor.consultation_duration_min
+    return {
+        "patients_before": patients_before,
+        "avg_consultation_min": avg,
+        "hour_of_day": now.hour,
+        "day_of_week": now.weekday(),
+        "doctor_avg_delay_min": doctor_avg_delay(db, doctor, avg, now),
+    }
+
+
+def formula_minutes(db, doctor, now, patients_before, avg):
+    spent = min(current_elapsed(db, doctor, now), avg) if patients_before >= 1 else 0.0
+    return round_to_5(max(0.0, patients_before * avg - spent))
+
+
+def measured_avg_duration(db: Session, doctor: Doctor, today, *, before=None) -> float | None:
+    before = before or now_local()
     rows = db.execute(
         select(QueueEntry.started_at, QueueEntry.ended_at).where(
             QueueEntry.doctor_id == doctor.id,
             QueueEntry.date == today,
             QueueEntry.status == "done",
+            QueueEntry.ended_at <= before,
         )
     ).all()
     durations = [(r.ended_at - r.started_at).total_seconds() / 60
@@ -56,6 +77,18 @@ def measured_avg_duration(db: Session, doctor: Doctor, today) -> float | None:
     return sum(durations) / len(durations)
 
 
+def robust_delay_mean(delays: list[float]) -> float:
+    """Limit extreme residuals without dropping consultations from the history."""
+    if len(delays) < 3:
+        return mean(delays) if delays else 0.0
+    center = median(delays)
+    mad = median(abs(value - center) for value in delays)
+    # Three scaled median absolute deviations, at least one 5-minute step.
+    radius = max(5.0, 3 * 1.4826 * mad)
+    low, high = center - radius, center + radius
+    return mean(min(high, max(low, value)) for value in delays)
+
+
 def doctor_avg_delay(db: Session, doctor: Doctor, avg: float, now: datetime) -> float:
     since = now.date() - timedelta(days=DELAY_WINDOW_DAYS)
     rows = db.execute(
@@ -63,21 +96,27 @@ def doctor_avg_delay(db: Session, doctor: Doctor, avg: float, now: datetime) -> 
                QueueEntry.patients_before)
         .where(QueueEntry.doctor_id == doctor.id,
                QueueEntry.date >= since,
-               QueueEntry.started_at.is_not(None),
+               QueueEntry.started_at < now,
+               QueueEntry.started_at >= QueueEntry.checked_in_at,
                QueueEntry.patients_before.is_not(None))
     ).all()
     delays = [
         (r.started_at - r.checked_in_at).total_seconds() / 60 - r.patients_before * avg
         for r in rows
     ]
-    return sum(delays) / len(delays) if delays else 0.0
+    return robust_delay_mean(delays)
+
+
 def current_elapsed(db: Session, doctor: Doctor, now: datetime) -> float:
     started = db.scalar(
         select(QueueEntry.started_at).where(
             QueueEntry.doctor_id == doctor.id,
             QueueEntry.date == now.date(),
-            QueueEntry.status == "in_consultation",
-        )
+            QueueEntry.started_at < now,
+            (QueueEntry.ended_at > now) | (
+                QueueEntry.ended_at.is_(None) & (QueueEntry.status == "in_consultation")
+            ),
+        ).order_by(QueueEntry.started_at.desc()).limit(1)
     )
     if started is None:
         return 0.0

@@ -120,10 +120,13 @@ def test_delay_computed_like_the_ai_data(db):
     ))
     db.commit()
     # 50 - 2 x 20 = 10
-    assert wts.doctor_avg_delay(db, doctor, 20, now_local()) == 10.0
+    assert wts.doctor_avg_delay(db, doctor, 20, datetime.combine(appt.date, time(10))) == 10.0
 
 
 def test_check_in_stores_prediction(client, db, monkeypatch):
+    # Ne pas dépendre de l’heure de lancement (plancher du rendez-vous).
+    noon = datetime.combine(now_local().date(), time(12))
+    monkeypatch.setattr("app.services.queue_service.now_local", lambda: noon)
     monkeypatch.setattr(wts, "call_model", lambda **kw: 58)
     _, headers, appt = setup_today(client, db)
     body = check_in(client, appt.id, headers).json()
@@ -145,6 +148,9 @@ def test_check_in_stores_patients_before(client, db, monkeypatch):
 
 
 def test_api_still_works_when_model_is_down(client, db, monkeypatch):
+    # Ne pas dépendre de l’heure de lancement (plancher du rendez-vous).
+    noon = datetime.combine(now_local().date(), time(12))
+    monkeypatch.setattr("app.services.queue_service.now_local", lambda: noon)
     monkeypatch.setattr(wts, "call_model", _boom)
     _, hb, _, _ = setup_queue(client, db)   # Karim : 1 patient devant lui
     body = client.get("/queue/me", headers=hb).json()

@@ -3,7 +3,10 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
-from predict import predict_wait_time
+if __package__:
+    from .predict import predict_wait_time
+else:
+    from predict import predict_wait_time
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error
