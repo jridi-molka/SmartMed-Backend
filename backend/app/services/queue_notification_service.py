@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.models.appointment import Appointment
-from app.models.notification import Notification
+from app.services import notification_service
 from app.models.queue_entry import QueueEntry
 from app.services import queue_service
 
@@ -13,18 +13,6 @@ logger = logging.getLogger(__name__)
 
 SOON_MAX_PATIENTS = 2  # "bientôt" : 2 patients ou moins avant moi
 SOON_MAX_MINUTES = 15  # ou 15 minutes d'attente ou moins
-
-
-def _add_notification(db: Session, entry: QueueEntry, type_: str, title: str, body: str):
-    db.add(
-        Notification(
-            user_id=entry.patient_id,
-            type=type_,
-            title=title,
-            body=body,
-            data={"queue_entry_id": entry.id},
-        )
-    )
 
 
 def _soon_body(patients_before: int, minutes: int) -> str:
@@ -53,6 +41,14 @@ def check_queue(db: Session, entry_id: int) -> None:
         .order_by(Appointment.start_time, QueueEntry.checked_in_at)
     ).all()
 
+    pending = []
+
+    def _add_notification(db, entry, type_, title, body):
+        item = notification_service.notify(
+            db, entry.patient_id, type_, title, body, {"queue_entry_id": entry.id}
+        )
+        pending.append(item.id)
+
     now = queue_service.now_local()
     for entry in entries:
         if entry.status == "called" and entry.notified_called_at is None:
@@ -73,12 +69,19 @@ def check_queue(db: Session, entry_id: int) -> None:
                 )
                 entry.notified_soon_at = now
     db.commit()
+    for notification_id in pending:
+        notification_service.deliver_push(db, notification_id)
 
 
-def check_queue_notifications(entry_id: int) -> None:
+def check_queue_notifications(entry_id: int | None = None, *, appointment_id: int | None = None) -> None:
     """Tâche de fond. Elle ne doit JAMAIS faire échouer la requête qui la lance."""
     try:
         with SessionLocal() as db:
-            check_queue(db, entry_id)
+            if appointment_id is not None:
+                entry_id = db.scalar(select(QueueEntry.id).where(
+                    QueueEntry.appointment_id == appointment_id
+                ))
+            if entry_id is not None:
+                check_queue(db, entry_id)
     except Exception:
         logger.exception("Queue notification check failed (entry %s)", entry_id)
