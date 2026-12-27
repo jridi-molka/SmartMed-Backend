@@ -2,6 +2,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import now_local
+from app.models.appointment import Appointment
 from app.models.user import User, UserRole
 from app.core.security import hash_password
 from app.models.doctor import Doctor
@@ -11,6 +13,35 @@ from app.models.notification import Notification
 
 
 
+from app.schemas.admin import AdminUserOut
+
+
+def _with_upcoming(db: Session, users: list[User]) -> list[AdminUserOut]:
+    ids = [u.id for u in users if u.role == UserRole.DOCTOR]
+    counts = {}
+    if ids:
+        now = now_local()
+        counts = dict(db.execute(
+            select(Doctor.user_id, func.count(Appointment.id))
+            .join(Appointment, Appointment.doctor_id == Doctor.id)
+            .where(
+                Doctor.user_id.in_(ids),
+                Appointment.status == "booked",
+                or_(
+                    Appointment.date > now.date(),
+                    (Appointment.date == now.date()) & (Appointment.start_time > now.time()),
+                ),
+            )
+            .group_by(Doctor.user_id)
+        ).all())
+    return [
+        AdminUserOut.model_validate(user).model_copy(
+            update={"upcoming_appointments": counts.get(user.id, 0)}
+        )
+        for user in users
+    ]
+
+
 def list_users(
     db: Session,
     role: UserRole | None,
@@ -18,7 +49,7 @@ def list_users(
     is_active: bool | None,
     skip: int,
     limit: int,
-) -> tuple[list[User], int]:
+) -> tuple[list[AdminUserOut], int]:
     stmt = select(User)
     if role is not None:
         stmt = stmt.where(User.role == role)
@@ -30,10 +61,10 @@ def list_users(
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     users = db.scalars(stmt.order_by(User.id).offset(skip).limit(limit)).all()
-    return list(users), total
+    return _with_upcoming(db, list(users)), total
 
 
-def set_active(db: Session, admin: User, user_id: int, is_active: bool) -> User:
+def set_active(db: Session, admin: User, user_id: int, is_active: bool) -> AdminUserOut:
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
@@ -44,7 +75,7 @@ def set_active(db: Session, admin: User, user_id: int, is_active: bool) -> User:
     user.is_active = is_active
     db.commit()
     db.refresh(user)
-    return user
+    return _with_upcoming(db, [user])[0]
 
 
 def _doctor_out(doctor: Doctor, user: User) -> AdminDoctorOut:
