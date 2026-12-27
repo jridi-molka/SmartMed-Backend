@@ -109,6 +109,22 @@ Ce sprint n'a pas modifié la structure de la base : les tables `doctors` et `do
 - Une branche par fonctionnalité : `feature/backend-...`
 - Une Pull Request par fonctionnalité, avec tests.
 - Aucun secret dans Git.
+## Démonstration locale du sprint 4
+
+Depuis le dossier backend, après les migrations, lancer `python -m scripts.seed_demo`.
+Sur une base vide, renseigner ADMIN_EMAIL et ADMIN_PASSWORD dans le fichier .env
+et définir SEED_PATIENT_PASSWORD et SEED_DOCTOR_PASSWORD dans le terminal
+(8 caractères minimum). Ne jamais publier ces valeurs.
+
+Le script réutilise les comptes de démonstration et conserve les mots de passe.
+Il complète les positions manquantes de 15 médecins, crée des rendez-vous fictifs
+sur 30 jours selon les horaires disponibles et ajoute des avis variés dont deux
+contradictions pour la modération. Relancer le même jour ne crée pas de doublons.
+Les réservations du jour dépendent des plages ouvertes. Les coordonnées sont
+simulées. Aucune mesure d’attente ni prédiction IA n’est fabriquée.
+
+Pour démontrer la MAE, utiliser le backend B4, faire pointer un patient du jour
+avec le modèle disponible puis commencer sa consultation depuis le compte médecin.
 ## Désactivation d’un médecin (US31)
 
 Avant confirmation, l’administrateur voit le nombre de rendez-vous encore
