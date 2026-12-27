@@ -125,3 +125,10 @@ simulées. Aucune mesure d’attente ni prédiction IA n’est fabriquée.
 
 Pour démontrer la MAE, utiliser le backend B4, faire pointer un patient du jour
 avec le modèle disponible puis commencer sa consultation depuis le compte médecin.
+## Désactivation d’un médecin (US31)
+
+Avant confirmation, l’administrateur voit le nombre de rendez-vous encore
+réservés dont l’heure de début est future (heure de Tunis), au dernier
+chargement de la liste. La désactivation bloque l’accès au compte et conserve
+les rendez-vous. Le cabinet peut ainsi prévenir les patients et organiser
+un report sans annulation automatique.

@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import datetime, date
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.models.user import UserRole
 from app.schemas.doctor import DoctorCreate
@@ -14,6 +14,7 @@ class AdminUserOut(BaseModel):
     role: UserRole
     is_active: bool
     created_at: datetime
+    upcoming_appointments: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -53,3 +54,64 @@ class AdminDoctorOut(BaseModel):
 class AdminDoctorListOut(BaseModel):
     items: list[AdminDoctorOut]
     total: int
+
+
+class AdminReviewOut(BaseModel):
+    """Un avis tel que le voit l'admin : avec ce que l'IA a détecté."""
+
+    id: int
+    doctor_id: int
+    patient_id: int
+    patient_name: str
+    rating: int
+    comment: str | None
+    sentiment: str | None
+    sentiment_score: float | None
+    themes: list[str] | None
+    method: str | None
+    hidden: bool
+    hidden_reason: str | None
+    contradiction: bool  # le sentiment de l'IA contredit la note
+    created_at: datetime
+
+
+class AdminReviewListOut(BaseModel):
+    items: list[AdminReviewOut]
+    total: int
+
+
+class AdminReviewUpdate(BaseModel):
+    hidden: bool
+    reason: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def reason_required_to_hide(self):
+        if self.reason is not None:
+            self.reason = self.reason.strip() or None
+        if self.hidden and not self.reason:
+            raise ValueError("A reason is required to hide a review")
+        return self
+class AppointmentsPerDayOut(BaseModel):
+    date: date
+    count: int
+
+
+class TopSpecialtyOut(BaseModel):
+    specialty: str
+    count: int
+
+
+class WaitPredictionStatsOut(BaseModel):
+    pairs: int
+    mae_model: float | None
+    mae_formula: float | None
+
+
+class AdminStatsOut(BaseModel):
+    users_by_role: dict[str, int]
+    appointments_by_status: dict[str, int]
+    no_show_rate: float
+    avg_rating: float | None
+    wait_prediction: WaitPredictionStatsOut
+    appointments_per_day: list[AppointmentsPerDayOut]
+    top_specialties: list[TopSpecialtyOut]
