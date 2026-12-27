@@ -3,6 +3,10 @@
 API REST (FastAPI + PostgreSQL) et modules d'intelligence artificielle
 de l'application SmartMed.
 
+## Préparer une démonstration
+
+Cloner ce dépôt avec `git clone https://github.com/jridi-molka/SmartMed-Backend.git`, puis ouvrir `SmartMed-Backend`. Choisir Docker **ou** Python local. Le [guide illustré Flutter](https://github.com/jridi-molka/SmartMed-front#démonstration-sur-chrome) décrit les parcours patient, médecin et administration.
+
 ## Démarrage Docker local (US35)
 
 Depuis la racine du dépôt, avec Docker Desktop démarré en mode Linux et Python 3.11,
@@ -38,6 +42,22 @@ Utiliser une adresse dédiée, car le script existant peut promouvoir un compte 
 ```powershell
 docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD backend python -m app.db.create_admin
 ```
+
+### Initialiser une base Docker de démonstration
+
+Sur une base vide, le chargement ci-dessous crée aussi l’administrateur. Dans ce cas, sauter la commande de création individuelle ci-dessus. Exécuter ces commandes dans la même session PowerShell à la racine du dépôt. Utiliser uniquement une base de démonstration et choisir trois valeurs distinctes d’au moins huit caractères.
+
+```powershell
+$env:ADMIN_EMAIL = 'admin@smartmed-demo.com'
+$env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Mot de passe admin' -AsSecureString)).Password
+$env:SEED_DOCTOR_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Mot de passe médecins' -AsSecureString)).Password
+$env:SEED_PATIENT_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Mot de passe patients' -AsSecureString)).Password
+docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD -e SEED_DOCTOR_PASSWORD -e SEED_PATIENT_PASSWORD backend python -m scripts.seed_demo
+```
+
+Se connecter avec `patient2@gmail.com` à `patient6@gmail.com`, `doctor1@smartmed-demo.com` ou l’adresse admin choisie. Les mots de passe restent ceux de la première création. Une nouvelle exécution conserve les comptes existants. Fermer la session PowerShell après utilisation pour libérer ces variables.
+
+**Contrôle de persistance** — Comparer le résultat de `docker compose exec db psql -U postgres -d smartmed -c "SELECT system_identifier FROM pg_control_system();"` avant et après `docker compose down` puis `docker compose up -d`. Attendre que les deux services soient sains. Conserver le volume, sans option `-v`.
 
 ## Développement local sans Docker
 
@@ -128,13 +148,16 @@ Codes d'erreur : 401 sans token, 403 si le rôle ne convient pas, 404 introuvabl
 
 Depuis `backend/`, avec le venv actif :
 
-```bash
-SEED_DOCTOR_PASSWORD=123456 python -m app.db.seed_doctors
+Pour reproduire le jeu du sprint 2, utiliser une base vierge distincte du jeu du sprint 4.
+
+```powershell
+$env:SEED_DOCTOR_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Mot de passe médecins' -AsSecureString)).Password
+python -m app.db.seed_doctors
 ```
 
 Crée 50 médecins (emails `doctorN@smartmed-demo.com`), chacun avec des horaires du lundi au vendredi de 9 h à 17 h. Le script peut être relancé sans créer de doublons.
 
-Les tests du Sprint 2 sont dans `backend/tests/test_doctors_api.py` (38 tests ; 132 tests au total sur le projet).
+Les tests du Sprint 2 sont dans `backend/tests/test_doctors_api.py`.
 
 ### Aucune migration
 
@@ -142,14 +165,23 @@ Ce sprint n'a pas modifié la structure de la base : les tables `doctors` et `do
 
 ### IA
 
-`predict_wait_time` (dossier `AI/waiting_time`) calcule le temps d'attente à partir de 5 variables. Le modèle d'apprentissage est prévu au Sprint 4.
+`predict_wait_time` (dossier `AI/waiting_time`) calcule le temps d'attente à partir de 5 variables. Sur les données simulées du sprint 2, la formule obtient une erreur absolue moyenne de 4,24 min contre 10,71 pour la référence simple et 4,72 pour la forêt aléatoire. Les comparaisons du sprint 4 portent sur d’autres données. Voir le [protocole IA](AI/README.md).
 
+Pour reproduire les résultats depuis la racine, dans un environnement virtuel propre avec les dépendances IA, exécuter les commandes suivantes. L’entraînement écrit des modèles locaux. Utiliser une copie de travail distincte pour préserver les modèles de démonstration.
 
+```powershell
+python -m pip install -r AI/requirements.txt
+python AI/waiting_time/train_model.py
+python AI/waiting_time/predict.py
+python AI/sentiment/train_sentiment.py
+python AI/sentiment/analyze.py
+```
 
+### Rétrospective du sprint 2
 
-
-
-
+- **Réussite** — Les tests de rôle empêchent un patient de modifier un profil médecin. Les filtres peuvent être combinés et réinitialisés.
+- **À améliorer** — Une seule plage ne suffisait pas aux journées avec une pause. Le formulaire actuel accepte plusieurs plages et refuse les chevauchements.
+- **Action pour le sprint 3** — Conserver le cas lundi 09 h–12 h et 14 h–17 h dans les scénarios de réservation pour vérifier que la pause ne produit aucun créneau.
 
 ## Règles Git
 
@@ -173,6 +205,17 @@ simulées. Aucune mesure d’attente ni prédiction IA n’est fabriquée.
 
 Pour démontrer la MAE, utiliser le backend B4, faire pointer un patient du jour
 avec le modèle disponible puis commencer sa consultation depuis le compte médecin.
+
+### Tester les notifications avec Python local
+
+Pour le push réel, renseigner `FIREBASE_CREDENTIALS` dans `backend/.env` avec le chemin absolu d’un JSON du compte de service, conservé hors du dépôt. Utiliser le même projet Firebase que le client Web et redémarrer l’API. La configuration Compose par défaut ne monte pas cette clé. Le pointage peut déclencher l’alerte de proximité et l’appel du médecin déclenche ensuite l’alerte de passage. Vérifier la cloche et le navigateur séparément. Un envoi accepté par FCM ne garantit pas l’affichage par Windows.
+
+### Vérifications avant livraison
+
+- Utiliser une base de test dédiée et jetable. Les tests recréent les tables. Ne jamais réutiliser la base de démonstration comme `TEST_DATABASE_URL`.
+- Vérifier que les routes admin refusent un patient ou un médecin, que le compte désactivé reste bloqué et que les données privées sont absentes de la fiche médecin.
+- Joindre les sorties de pytest et Flutter, les identifiants des commits testés et la vérification de Swagger. Avant de poser le tag commun, confirmer la rotation des secrets historiques dans chaque environnement concerné.
+
 ## Désactivation d’un médecin (US31)
 
 Avant confirmation, l’administrateur voit le nombre de rendez-vous encore
