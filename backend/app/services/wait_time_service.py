@@ -84,15 +84,33 @@ def current_elapsed(db: Session, doctor: Doctor, now: datetime) -> float:
     return max(0.0, (now - started).total_seconds() / 60)
 
 
-def estimate_wait(db: Session, doctor: Doctor, patients_before: int,
-                  now: datetime | None = None) -> tuple[int, str]:
+def estimate_wait_comparison(
+    db: Session,
+    doctor: Doctor,
+    patients_before: int,
+    now: datetime | None = None,
+) -> tuple[int | None, int]:
+
     now = now or now_local()
-    avg = measured_avg_duration(db, doctor, now.date()) or doctor.consultation_duration_min
+
+    avg = (
+        measured_avg_duration(db, doctor, now.date())
+        or doctor.consultation_duration_min
+    )
+
     delay = doctor_avg_delay(db, doctor, avg, now)
 
-    spent = min(current_elapsed(db, doctor, now), avg) if patients_before >= 1 else 0.0
-    baseline = max(0.0, patients_before * avg - spent)
+    spent = (
+        min(current_elapsed(db, doctor, now), avg)
+        if patients_before >= 1
+        else 0.0
+    )
 
+    # Prédiction par la formule classique
+    baseline = max(0.0, patients_before * avg - spent)
+    formula_minutes = round_to_5(baseline)
+
+    # Prédiction par le modèle IA
     try:
         minutes = call_model(
             patients_before=patients_before,
@@ -101,8 +119,30 @@ def estimate_wait(db: Session, doctor: Doctor, patients_before: int,
             day_of_week=now.weekday(),
             doctor_avg_delay_min=delay,
         )
-        if not (0 <= minutes <= MAX_WAIT_MIN):
+
+        if not 0 <= minutes <= MAX_WAIT_MIN:
             raise ValueError("prediction out of range")
-        return round_to_5(minutes), "model"
+
+        model_minutes = round_to_5(minutes)
+
     except Exception:
-        return round_to_5(baseline), "formula"
+        model_minutes = None
+
+    return model_minutes, formula_minutes
+
+
+def estimate_wait(
+    db: Session,
+    doctor: Doctor,
+    patients_before: int,
+    now: datetime | None = None,
+) -> tuple[int, str]:
+
+    model_minutes, formula_minutes = estimate_wait_comparison(
+        db, doctor, patients_before, now
+    )
+
+    if model_minutes is not None:
+        return model_minutes, "model"
+
+    return formula_minutes, "formula"

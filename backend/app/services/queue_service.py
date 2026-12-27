@@ -48,24 +48,51 @@ def queue_snapshot(db: Session, entry: QueueEntry, store: bool = False) -> dict:
     ]
     pos = compute_position(entries, entry.id)
 
+    model_minutes = None
+    formula_minutes = None
+
     if entry.status == "waiting":
         doctor = db.get(Doctor, entry.doctor_id)
-        minutes, method = wait_time_service.estimate_wait(
-            db, doctor, pos["patients_before"]
-        )
         now = now_local()
-        my_start = next(r.start_time for r in rows if r.id == entry.id)
-        if pos["patients_before"] == 0:
-            start_at = datetime.combine(entry.date, my_start)
-            minutes = remaining_wait(minutes, start_at, entry.checked_in_at, now)
-        minutes = wait_with_appointment(minutes, entry.date, my_start, now)
+
+        model_minutes, formula_minutes = (
+            wait_time_service.estimate_wait_comparison(
+                db, doctor, pos["patients_before"], now
+            )
+        )
+
+        my_start = next(
+            r.start_time for r in rows if r.id == entry.id
+        )
+
+        # Appliquer les mêmes contraintes aux deux prédictions
+        def adjust_wait(value: int) -> int:
+            if pos["patients_before"] == 0:
+                start_at = datetime.combine(entry.date, my_start)
+                value = remaining_wait(
+                    value, start_at, entry.checked_in_at, now
+                )
+
+            return wait_with_appointment(
+                value, entry.date, my_start, now
+            )
+
+        formula_minutes = adjust_wait(formula_minutes)
+
+        if model_minutes is not None:
+            model_minutes = adjust_wait(model_minutes)
+            minutes, method = model_minutes, "model"
+        else:
+            minutes, method = formula_minutes, "formula"
+
     else:
         minutes, method = 0, None
 
-    if store:
+    if store and entry.status == "waiting":
         entry.patients_before = pos["patients_before"]
         entry.predicted_wait_min = minutes
-
+        entry.model_wait_min = model_minutes
+        entry.formula_wait_min = formula_minutes
     return {
         "queue_entry_id": entry.id,
         "status": entry.status,
