@@ -3,6 +3,10 @@ venv/
 .venv/
 env/
 
+*firebase-adminsdk*.json
+service-account*.json
+firebase-credentials*.json
+
 # Python
 __pycache__/
 *.py[cod]
@@ -33,6 +37,3 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
-*firebase-adminsdk*.json
-service-account*.json
-firebase-credentials*.json

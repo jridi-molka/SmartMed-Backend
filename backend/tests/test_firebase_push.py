@@ -12,7 +12,8 @@ from tests.test_queue_notifications import _patient_in_queue
 
 
 @pytest.fixture
-def patient(client, db):
+def patient(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "FIREBASE_CREDENTIALS", None)
     doctor = create_doctor(db)
     uid, headers = _patient_in_queue(client, db, doctor, "Test", "push@mail.com", time(9))
     for token in ("test-token-first", "test-token-second"):
