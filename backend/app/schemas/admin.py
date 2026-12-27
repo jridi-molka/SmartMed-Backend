@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
@@ -90,3 +90,27 @@ class AdminReviewUpdate(BaseModel):
         if self.hidden and not self.reason:
             raise ValueError("A reason is required to hide a review")
         return self
+class AppointmentsPerDayOut(BaseModel):
+    date: date
+    count: int
+
+
+class TopSpecialtyOut(BaseModel):
+    specialty: str
+    count: int
+
+
+class WaitPredictionStatsOut(BaseModel):
+    pairs: int
+    mae_model: float | None
+    mae_formula: float | None
+
+
+class AdminStatsOut(BaseModel):
+    users_by_role: dict[str, int]
+    appointments_by_status: dict[str, int]
+    no_show_rate: float
+    avg_rating: float | None
+    wait_prediction: WaitPredictionStatsOut
+    appointments_per_day: list[AppointmentsPerDayOut]
+    top_specialties: list[TopSpecialtyOut]
